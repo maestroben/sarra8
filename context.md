@@ -1,71 +1,41 @@
 # context.md — Référence absolue du projet Sarra-Final
 
-> Mis à jour le 26/11/2026 à partir des sources réelles.
-> Sources : `main.js`, `preload.cjs`, `server.js`, `index.html`, `index.mjs`, `package.json`, `vite.config.js`, `.env` (sans exposition des secrets), `start.bat`.
-> ⚠️ **Mode courant = DÉMO DIRECTE** : le frontend appelle Gemini directement. Le backend Express existe toujours mais **n'est plus utilisé** par la conversation ni par le TTS.
+> Mis à jour le 29/11/2026 à partir des sources réelles.
+> Sources : `main.js`, `preload.cjs`, `server.js`, `index.html`, `index.mjs`, `package.json`, `vite.config.js`, `start.bat`, `scripts/stt_faster_whisper.py`, `scripts/tts_piper.py`.
+> ✅ **Architecture 100% locale audio (type Jarvis Mark)** : Silero VAD (MIT) → `server.js` (`POST /stt` faster-whisper MIT + `POST /tts` Piper GPL-3.0/CC BY 4.0 + `POST /chat` Ollama MIT ou Gemini API) + cache disque SHA-256 pour STT et TTS.
 
 ---
 
 ## 1. Architecture Globale
 
 ```
- Electron MAIN (main.js, ESM)
- ├─ screen.getPrimaryDisplay() → BrowserWindow plein écran (x:0,y:0,w,h écran)
- ├─ transparent / frame:false / alwaysOnTop + 'screen-saver' / skipTaskbar
- ├─ focusable:true / hasShadow:false / resizable:false / movable:false
- ├─ webPreferences : nodeIntegration:false, contextIsolation:true,
- │    sandbox:false (Web Speech API), webSecurity:true, preload.cjs, webgl:true
- ├─ PAS de setIgnoreMouseEvents (click-through via CSS frontend)
- ├─ navigation verrouillée (will-navigate + setWindowOpenHandler deny)
- ├─ loadURL http://localhost:5173/ en dev, repli dist/index.html (file://)
- └─ globalShortcut Ctrl+Shift+K → IPC 'toggle-config-panel'
-        │
-        ▼
- preload.cjs (contextBridge)
- └─ window.sarraAPI.onToggleConfig(callback)  ← seul canal exposé
-        │
-        ▼
- RENDERER (index.html + index.mjs, servi par Vite 5173)
- ├─ Three.js / @pixiv/three-vrm : sarra7.vrm (VRM 1.0, 70 blendshapes)
- │   ├─ Renderer : alpha:true, antialias, ACESFilmicToneMapping, exposure 1.0,
- │   │             SRGBColorSpace, PCFSoftShadowMap
- │   ├─ Scène : background = null (transparence), RoomEnvironment + PMREM → environment
- │   ├─ Éclairage studio : Hemisphere + Directional(key, shadows) + Spot(rim)
- │   ├─ Matériaux : castShadow/receiveShadow, roughness >= 0.4 (PBR)
- │   └─ idle / clignement / regard / frameAvatar (tête)  ← INTACT
- ├─ UI overlay : #avatar-container, #mic-btn (ENFANT, bottom-center),
- │               #config-panel v2, #onboarding-modal
- ├─ Interaction : initAdvancedInteraction() → drag moitié haute (grab),
- │                resize coin bas-droit (nwse-resize), min 200x200
- ├─ Persistance : saveAvatarState()/restoreAvatarState() → 'sarra_window_state'
- ├─ Micro : SpeechRecognition fr-FR → window.askSarraDirect(text)
- ├─ Mémoire : avatarMemory (10 échanges max) → addMemory/getMemoryContext
- ├─ Panneau v2 : 6 onglets (IA, Voix, Lipsync, Émotions, Directives, Mémoire),
- │               glassmorphism, providers, tests API, calibration, presets, reset usine
- └─ askSarraDirect() → callGeminiDirect() → Gemini REST (v1beta)
-        │
-        ├─ Raisonnement : gemini-3.8-flash (défaut) → fallback gemini-3.1-flash-lite
-        │   sur AbortError / 503 / 429 / 404 ; directives injectées en systemInstruction
-        │
-        └─ TTS : Gemini TTS (gemini-2.5-flash-preview-tts, voix Kore par défaut)
-            PCM16 → WAV → Audio ; fallback navigateur / ElevenLabs si sélectionné
-        │
-        ▼
- API GOOGLE GEMINI / ELEVENLABS / GROQ / OPENROUTER (HTTPS direct depuis le renderer)
-        │
-        ▼
- Node Backend (server.js) — OPTIONNEL, API ONLY, 127.0.0.1:3000
- ├─ / → JSON informatif ; /api/health ; /api/chat ; /api/test-key
- ├─ Sécurité : CORS strict, X-Sarra-Client, rate-limit 30/min, loopback, 404 JSON
- └─ Non démarré par start.bat en mode démo
+┌─────────────────────────────────────────────────────────────┐
+│  Electron (renderer : index.html + index.mjs)               │
+│  - Avatar VRM 1.0 (sarra7.vrm) + lipsync 70 blendshapes     │
+│  - VAD : Silero VAD (@ricky0123/vad-web, MIT) 16 kHz        │
+│    (repli automatique sur VAD RMS local si indisponible)    │
+│  - Envoi audio WAV 16 kHz mono PCM → server.js (POST /stt)  │
+└─────────────────────────────────────────────────────────────┘
+                           ↓ HTTP loopback (127.0.0.1:3000)
+┌─────────────────────────────────────────────────────────────┐
+│  server.js (Node Express, port 3000, loopback uniquement)   │
+│  - POST /stt  (alias /api/stt)  → faster-whisper (MIT)      │
+│    via scripts/stt_faster_whisper.py (décodage wave+numpy)  │
+│  - POST /tts  (alias /api/tts)  → Piper (GPL-3.0 / CC BY)   │
+│    via scripts/tts_piper.py (repli optionnel Supertonic 3)  │
+│  - POST /chat (alias /api/chat) → Ollama (MIT) ou Gemini    │
+│    (CHAT_PROVIDER=auto|ollama|gemini)                       │
+│  - Cache disque SHA-256 : cache/stt/*.json & cache/tts/*.wav│
+│  - GET  /api/health, POST /api/screenshot, POST /api/action │
+└─────────────────────────────────────────────────────────────┘
 ```
 
-### Démarrage (`start.bat` — mode démo)
-1. `npm install`
-2. Libération du port **5173** uniquement (3000 libéré aussi si option `--api`)
-3. `npm run dev` (Vite 5173)
-4. `NODE_ENV=development npm run electron-dev` (overlay)
-5. La clé Gemini se saisit dans le panneau `Ctrl+Shift+K` → onglet IA (ou `localStorage.apiKey`).
+### Démarrage (`start.bat`)
+1. Détection automatique de `.venv\Scripts\python.exe` (Python 3.12 recommandé pour `onnxruntime`) → `PYTHON_BIN`.
+2. Libération des ports **5173** et **3000**.
+3. Lancement de `node server.js` (port 3000) et `npm run dev` (Vite, port 5173).
+4. Healthcheck automatique `5173` + `127.0.0.1:3000/api/health`.
+5. Lancement d'Electron (`npx electron .`), puis arrêt propre des services à la fermeture.
 
 ---
 
