@@ -2078,8 +2078,10 @@ function calibrateTtsPcm(samples, sampleRate) {
 
 // Lecture d'un audio TTS distant avec lipsync piloté par la voix réelle.
 function playRemoteTtsAudio(blob, text) {
+    stopAllActiveSpeech();
     const url = URL.createObjectURL(blob);
     const audio = new Audio(url);
+    activeTtsAudioEl = audio;
     audio.volume = 1.0;
 
     // Plus d'utterance muette : l'audio réel fournit le timing exact.
@@ -2348,11 +2350,13 @@ function stopLocalTtsPlayback() {
 }
 
 function playLocalTtsAudio(blob, text) {
+    stopAllActiveSpeech();
     if (typeof activeLocalAudioStop === 'function') {
         activeLocalAudioStop('nouvel audio local');
     }
     const url = URL.createObjectURL(blob);
     const audio = new Audio(url);
+    activeTtsAudioEl = audio;
     audio.volume = 1.0;
 
     const vrm = currentVrm;
@@ -2532,6 +2536,11 @@ async function speakWithLocalTts(text, options = {}) {
 let activeTtsAudioEl = null;
 
 function stopAllActiveSpeech() {
+    try {
+        if (typeof activeLocalAudioStop === 'function') {
+            activeLocalAudioStop('stopAllActiveSpeech');
+        }
+    } catch { /* noop */ }
     try {
         if (activeTtsAudioEl) {
             activeTtsAudioEl.pause();
