@@ -4231,8 +4231,17 @@ function initConfigPanelV2() {
                 else if (provider === 'openrouter') result = await testOpenRouterKey(value('cfg-openrouter-key'));
                 else if (provider === 'elevenlabs') result = await testElevenLabsKey(value('cfg-elevenlabs-key'));
                 else if (provider === 'gemini-tts') {
-                    const key = value('cfg-gemini-tts-key') || value('cfg-gemini-key') || resolveDemoApiKey();
-                    result = await testGeminiTTSKey(key);
+                    const selectedTts = value('cfg-tts-provider') || localStorage.getItem('ttsProvider') || 'local-tts';
+                    if (selectedTts === 'edge-tts') {
+                        await speakWithBestVoice('Bonjour, je suis Sarra, votre assistante vocale.');
+                        result = { ok: true, message: '✅ Edge TTS (Vivienne HD)' };
+                    } else if (selectedTts === 'local-tts') {
+                        await speakWithLocalTts('Bonjour, je suis Sarra, votre assistante vocale locale.');
+                        result = { ok: true, message: '✅ Piper TTS local' };
+                    } else {
+                        const key = value('cfg-gemini-tts-key') || value('cfg-gemini-key') || resolveDemoApiKey();
+                        result = await testGeminiTTSKey(key);
+                    }
                 } else if (provider === 'local-tts') {
                     const voice = value('cfg-local-tts-voice') || 'F1';
                     await speakWithLocalTts('Bonjour, je suis Sarra, votre assistante vocale locale.', { voice });
