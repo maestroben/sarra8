@@ -66,6 +66,12 @@ function composeLiveInstruction(opts = {}) {
 
   if (appInstruction) blocks.push(appInstruction);
 
+  if (opts.screenVisionEnabled !== false) {
+    blocks.push(
+      "Vision d'écran active : tu reçois en temps réel des images de l'écran de l'utilisateur dans ton flux vidéo. Quand il te demande ce que tu vois sur son écran, décris directement ce qui apparaît sur la dernière image reçue, sans jamais dire que tu ne peux pas voir son écran."
+    );
+  }
+
   const avatarName = clean(state.avatarName, 80);
   const userName = clean(state.userName, 80);
 

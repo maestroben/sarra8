@@ -1038,14 +1038,23 @@ function registerIpc() {
       console.log(`[live] session ${result.sessionId} (${result.model}/${result.voice})`);
 
       // Flux vidéo écran temps réel vers Gemini Live (1 frame JPEG toutes les 3 s si activé)
+      let screenFrameCount = 0;
       const pushScreenFrame = async () => {
         if (!screenVision.isEnabled() || !liveSessions.has(result.sessionId)) return;
         try {
           const cap = await screenVision.capturePrimaryScreen({ maxWidth: 1024, quality: 65, force: true });
           if (cap.ok && cap.image) {
-            liveManager.sendVideo(result.sessionId, cap.image, cap.mimeType);
+            const sent = liveManager.sendVideo(result.sessionId, cap.image, cap.mimeType);
+            screenFrameCount += 1;
+            if (screenFrameCount === 1) {
+              console.log(`[screen-vision] ${sent ? '✅' : '⚠️'} frame #1 (${cap.width}x${cap.height}, ${Math.round(cap.bytes / 1024)} KB) -> Live ${result.sessionId}`);
+            }
+          } else if (screenFrameCount === 0) {
+            console.warn('[screen-vision] ⚠️ capture échouée:', cap.error);
           }
-        } catch (_err) { /* tolérant aux pannes : n'interrompt jamais l'audio Live */ }
+        } catch (err) {
+          if (screenFrameCount === 0) console.warn('[screen-vision] ❌ erreur:', err?.message || err);
+        }
       };
       void pushScreenFrame();
       turnBuffer.screenTimer = setInterval(pushScreenFrame, 3000);
