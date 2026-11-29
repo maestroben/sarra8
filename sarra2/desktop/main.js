@@ -1015,13 +1015,33 @@ function registerIpc() {
       instruction,
       owner,
       emit: (liveEvent) => {
-        // 0) Outil serveur `type_text` : écrit directement dans le champ où le curseur est actif
+        // 0) Outils serveur `type_text` & `see_screen` (à la demande, sans jamais perturber l'audio Live)
         if (liveEvent.type === 'tool-call' && liveEvent.name === 'type_text') {
           const textArg = String((liveEvent.args && liveEvent.args.text) || '');
           const pressEnter = Boolean(liveEvent.args && liveEvent.args.pressEnter);
           console.log(`[type-text] saisie demandée (${textArg.length} car., enter=${pressEnter})`);
           void typeText.typeIntoActiveField(textArg, { pressEnter }).then((res) => {
             liveManager.sendToolResponse(liveEvent.sessionId, liveEvent.toolCallId, 'type_text', res);
+          });
+          return;
+        }
+        if (liveEvent.type === 'tool-call' && liveEvent.name === 'see_screen') {
+          const question = String((liveEvent.args && liveEvent.args.question) || "Décris brièvement ce qui est affiché à l'écran.");
+          console.log(`[screen-vision] analyse demandée : ${question.slice(0, 80)}`);
+          void screenVision.analyzeCurrentScreen({
+            state: store.state,
+            prompt: question,
+            gemini,
+            maxWidth: 1280,
+            quality: 75
+          }).then((res) => {
+            console.log(`[screen-vision] ${res.ok ? '✅' : '⚠️'} réponse prête`);
+            liveManager.sendToolResponse(liveEvent.sessionId, liveEvent.toolCallId, 'see_screen', res);
+          }).catch((err) => {
+            liveManager.sendToolResponse(liveEvent.sessionId, liveEvent.toolCallId, 'see_screen', {
+              ok: false,
+              error: err?.message || 'Erreur analyse écran'
+            });
           });
           return;
         }
@@ -1053,28 +1073,6 @@ function registerIpc() {
     if (result && result.ok) {
       liveSessions.set(result.sessionId, turnBuffer);
       console.log(`[live] session ${result.sessionId} (${result.model}/${result.voice})`);
-
-      // Flux vidéo écran temps réel vers Gemini Live (1 frame JPEG toutes les 3 s si activé)
-      let screenFrameCount = 0;
-      const pushScreenFrame = async () => {
-        if (!screenVision.isEnabled() || !liveSessions.has(result.sessionId)) return;
-        try {
-          const cap = await screenVision.capturePrimaryScreen({ maxWidth: 1024, quality: 65, force: true });
-          if (cap.ok && cap.image) {
-            const sent = liveManager.sendVideo(result.sessionId, cap.image, cap.mimeType);
-            screenFrameCount += 1;
-            if (screenFrameCount === 1) {
-              console.log(`[screen-vision] ${sent ? '✅' : '⚠️'} frame #1 (${cap.width}x${cap.height}, ${Math.round(cap.bytes / 1024)} KB) -> Live ${result.sessionId}`);
-            }
-          } else if (screenFrameCount === 0) {
-            console.warn('[screen-vision] ⚠️ capture échouée:', cap.error);
-          }
-        } catch (err) {
-          if (screenFrameCount === 0) console.warn('[screen-vision] ❌ erreur:', err?.message || err);
-        }
-      };
-      void pushScreenFrame();
-      turnBuffer.screenTimer = setInterval(pushScreenFrame, 3000);
     }
     return result;
   });

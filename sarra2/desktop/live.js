@@ -78,6 +78,19 @@ const EMOTION_TOOL = {
         required: ['text'],
       },
     },
+    {
+      name: 'see_screen',
+      description: "Capture et analyse l'écran actuel de l'utilisateur pour décrire ce qui y est affiché.",
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          question: {
+            type: 'STRING',
+            description: "Question précise sur ce qu'il faut regarder à l'écran.",
+          },
+        },
+      },
+    },
   ],
 };
 

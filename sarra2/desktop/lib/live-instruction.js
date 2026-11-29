@@ -68,7 +68,7 @@ function composeLiveInstruction(opts = {}) {
 
   if (opts.screenVisionEnabled !== false) {
     blocks.push(
-      "Vision d'écran active : tu reçois en temps réel des images de l'écran de l'utilisateur dans ton flux vidéo. Quand il te demande ce que tu vois sur son écran, décris directement ce qui apparaît sur la dernière image reçue, sans jamais dire que tu ne peux pas voir son écran."
+      "Vision d'écran active : quand l'utilisateur te demande ce qu'il y a sur son écran, appelle l'outil `see_screen` avec sa question, puis réponds naturellement à l'oral à partir du résultat."
     );
   }
 
