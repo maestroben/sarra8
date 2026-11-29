@@ -83,7 +83,7 @@ def main() -> int:
             "duration": round(float(getattr(info, "duration", 0.0)), 3),
             "model": args.model,
             "latencyMs": elapsed_ms,
-        }, ensure_ascii=False))
+        }, ensure_ascii=True))
         return 0
     except Exception as exc:
         print(json.dumps({

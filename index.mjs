@@ -2507,8 +2507,26 @@ async function speakWithLocalTts(text, options = {}) {
     }
 }
 
+let activeTtsAudioEl = null;
+
+function stopAllActiveSpeech() {
+    try {
+        if (activeTtsAudioEl) {
+            activeTtsAudioEl.pause();
+            activeTtsAudioEl.currentTime = 0;
+            activeTtsAudioEl = null;
+        }
+    } catch { /* noop */ }
+    try {
+        if (typeof window !== 'undefined' && window.speechSynthesis) {
+            window.speechSynthesis.cancel();
+        }
+    } catch { /* noop */ }
+}
+
 function speakWithBestVoice(text) {
     if (!text) return Promise.resolve();
+    stopAllActiveSpeech();
     const provider = getTtsProvider();
     const fallbackNever = localStorage.getItem('ttsFallback') === 'never';
 
