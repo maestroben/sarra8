@@ -35,6 +35,8 @@ function defaultState() {
     avatarName: 'Sarra',
     userName: '',
     geminiApiKey: '',
+    unifiedApiKey: '',
+    unifiedApiUrl: 'http://127.0.0.1:3000',
 
     // --- Personnalité ----------------------------------------------------
     coreDirectives: DEFAULT_CORE_DIRECTIVES,
@@ -143,11 +145,17 @@ function normalizeState(raw) {
   merged.avatarName = String(merged.avatarName || '').trim().slice(0, 80);
   merged.userName = String(merged.userName || '').trim().slice(0, 80);
   merged.geminiApiKey = String(merged.geminiApiKey || '').trim();
-  merged.coreDirectives = String(merged.coreDirectives || '').trim().slice(0, 12000);
+  merged.unifiedApiKey = String(merged.unifiedApiKey || '').trim();
+  merged.unifiedApiUrl = String(merged.unifiedApiUrl || 'http://127.0.0.1:3000').trim() || 'http://127.0.0.1:3000';
+  merged.coreDirectives = String(merged.coreDirectives || '').trim().slice(0, 30000);
   merged.chatHistory = normalizeHistory(merged.chatHistory);
 
-  merged.engines.reasoning = 'gemini';
-  merged.engines.voice = merged.engines.voice === 'local' ? 'local' : 'gemini';
+  const allowedReasoning = new Set(['unified', 'gemini', 'groq']);
+  const defaultReasoning = merged.unifiedApiKey ? 'unified' : 'gemini';
+  merged.engines.reasoning = allowedReasoning.has(merged.engines.reasoning) ? merged.engines.reasoning : defaultReasoning;
+  const allowedVoice = new Set(['unified', 'gemini', 'local']);
+  const defaultVoice = merged.unifiedApiKey ? 'unified' : 'gemini';
+  merged.engines.voice = allowedVoice.has(merged.engines.voice) ? merged.engines.voice : defaultVoice;
   merged.engines.model = String(merged.engines.model || 'gemini-2.5-flash').trim();
   merged.engines.voiceName = String(merged.engines.voiceName || 'Kore').trim();
   merged.engines.temperature = clampNumber(merged.engines.temperature, 0, 2, 0.85);
@@ -192,7 +200,7 @@ function hasRequiredOnboardingFields(state) {
     state &&
       String(state.avatarName || '').trim() &&
       String(state.userName || '').trim() &&
-      String(state.geminiApiKey || '').trim()
+      String(state.geminiApiKey || '').trim() || String(state.unifiedApiKey || '').trim()
   );
 }
 

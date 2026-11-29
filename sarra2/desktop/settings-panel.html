@@ -284,8 +284,22 @@
         <input type="text" id="model" placeholder="gemini-2.5-flash" />
       </label>
     </div>
-    <label class="field" id="field-geminiApiKey" style="margin-top:11px">
-      <span><b>Clé API Gemini</b></span>
+    <label class="field" id="field-unifiedApiKey" style="margin-top:11px">
+      <span><b>🔐 Clé API Unifiée (Free-Voice-API / Routeur /v1 — remplace Voix &amp; Raisonnement)</b></span>
+      <div class="row">
+        <input type="password" id="unifiedApiKey" autocomplete="off" spellcheck="false" placeholder="fva_live_…" style="flex:1" />
+        <button type="button" class="small ghost" id="toggle-unified-key">Afficher</button>
+        <button type="button" class="small" id="test-unified-key">Tester</button>
+      </div>
+    </label>
+    <label class="field" style="margin-top:8px">
+      <span>URL du routeur unifié (/v1)</span>
+      <input type="text" id="unifiedApiUrl" placeholder="http://127.0.0.1:3000" />
+    </label>
+    <div class="msg" id="unified-key-msg">Une seule clé (fva_live_…) pour 16 IA vocales gratuites avec failover automatique et raisonnement /v1.</div>
+
+    <label class="field" id="field-geminiApiKey" style="margin-top:14px">
+      <span>Clé API Gemini (optionnelle — secours uniquement)</span>
       <div class="row">
         <input type="password" id="geminiApiKey" autocomplete="off" spellcheck="false" placeholder="AIza…" style="flex:1" />
         <button type="button" class="small ghost" id="toggle-key">Afficher</button>
@@ -479,7 +493,8 @@ const api = (() => {
 const $ = (id) => document.getElementById(id);
 const els = {
   avatarName: $('avatarName'), userName: $('userName'), provider: $('provider'), model: $('model'),
-  geminiApiKey: $('geminiApiKey'), temperature: $('temperature'), contextExchanges: $('contextExchanges'),
+  geminiApiKey: $('geminiApiKey'), unifiedApiKey: $('unifiedApiKey'), unifiedApiUrl: $('unifiedApiUrl'),
+  temperature: $('temperature'), contextExchanges: $('contextExchanges'),
   coreDirectives: $('coreDirectives'), directivesCount: $('directives-count'),
   opacity: $('opacity'), opacityLabel: $('opacity-label'), ttsEnabled: $('ttsEnabled'), clickThrough: $('clickThrough'),
   ttsHost: $('ttsHost'), ttsPort: $('ttsPort'), ttsScript: $('ttsScript'),
@@ -582,10 +597,12 @@ function readForm() {
     avatarName: els.avatarName.value.trim(),
     userName: els.userName.value.trim(),
     geminiApiKey: els.geminiApiKey.value.trim(),
+    unifiedApiKey: els.unifiedApiKey ? els.unifiedApiKey.value.trim() : '',
+    unifiedApiUrl: (els.unifiedApiUrl && els.unifiedApiUrl.value.trim()) || 'http://127.0.0.1:3000',
     coreDirectives: els.coreDirectives.value,
     engines: {
-      reasoning: 'gemini',
-      voice: state && state.engines ? state.engines.voice : 'gemini',
+      reasoning: (els.unifiedApiKey && els.unifiedApiKey.value.trim()) ? 'unified' : 'gemini',
+      voice: (els.unifiedApiKey && els.unifiedApiKey.value.trim()) ? 'unified' : (state && state.engines ? state.engines.voice : 'gemini'),
       model: els.model.value.trim() || 'gemini-2.5-flash',
       temperature: Number(els.temperature.value),
       contextExchanges: Number(els.contextExchanges.value)
@@ -610,6 +627,8 @@ function applyState(next) {
   els.avatarName.value = next.avatarName || '';
   els.userName.value = next.userName || '';
   els.geminiApiKey.value = next.geminiApiKey || '';
+  if (els.unifiedApiKey) els.unifiedApiKey.value = next.unifiedApiKey || '';
+  if (els.unifiedApiUrl) els.unifiedApiUrl.value = next.unifiedApiUrl || 'http://127.0.0.1:3000';
   els.model.value = (next.engines && next.engines.model) || 'gemini-2.5-flash';
   els.temperature.value = (next.engines && next.engines.temperature) ?? 0.85;
   els.contextExchanges.value = (next.engines && next.engines.contextExchanges) ?? 10;
@@ -820,7 +839,7 @@ async function refreshInfo() {
  * Événements UI
  * ========================================================================== */
 function bind() {
-  const inputs = [els.avatarName, els.userName, els.geminiApiKey, els.model, els.temperature,
+  const inputs = [els.avatarName, els.userName, els.geminiApiKey, els.unifiedApiKey, els.unifiedApiUrl, els.model, els.temperature,
     els.contextExchanges, els.coreDirectives, els.ttsHost, els.ttsPort, els.ttsScript];
   inputs.forEach((el) => el && el.addEventListener('input', () => markDirty(true)));
   [els.ttsEnabled, els.clickThrough].forEach((el) => el && el.addEventListener('change', () => markDirty(true)));
@@ -855,6 +874,33 @@ function bind() {
     const hidden = els.geminiApiKey.type === 'password';
     els.geminiApiKey.type = hidden ? 'text' : 'password';
     $('toggle-key').textContent = hidden ? 'Masquer' : 'Afficher';
+  });
+
+  $('toggle-unified-key')?.addEventListener('click', () => {
+    const hidden = els.unifiedApiKey.type === 'password';
+    els.unifiedApiKey.type = hidden ? 'text' : 'password';
+    $('toggle-unified-key').textContent = hidden ? 'Masquer' : 'Afficher';
+  });
+
+  $('test-unified-key')?.addEventListener('click', async () => {
+    const key = els.unifiedApiKey.value.trim();
+    const baseUrl = els.unifiedApiUrl.value.trim() || 'http://127.0.0.1:3000';
+    const msg = $('unified-key-msg');
+    if (!key) {
+      msg.textContent = 'Saisissez une clé API unifiée (fva_live_…) avant de tester.';
+      msg.className = 'msg err';
+      return;
+    }
+    msg.textContent = 'Test de la clé unifiée en cours…';
+    msg.className = 'msg';
+    try {
+      const res = await api.testApiKey({ provider: 'unified', key, baseUrl });
+      msg.textContent = res.message || (res.ok ? 'Clé unifiée valide.' : 'Échec du test.');
+      msg.className = res.ok ? 'msg ok' : 'msg err';
+    } catch (e) {
+      msg.textContent = e?.message || 'Routeur unifié injoignable (lancez sarra2/free-voice-api/start.bat).';
+      msg.className = 'msg err';
+    }
   });
 
   $('test-key').addEventListener('click', async () => {

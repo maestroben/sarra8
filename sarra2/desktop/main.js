@@ -43,6 +43,7 @@ const { StateStore, hasRequiredOnboardingFields, clampNumber } = require('./lib/
 const gemini = require('./lib/gemini');
 const screenVision = require('./lib/screen-vision');
 const typeText = require('./lib/type-text');
+const unifiedApi = require('./lib/unified-api');
 const { TtsHostBridge, DEFAULT_HOST, DEFAULT_PORT } = require('./lib/tts-bridge');
 const { LiveManager } = require('./live');
 const { composeLiveInstruction } = require('./lib/live-instruction');
@@ -844,11 +845,25 @@ function registerIpc() {
   ipcMain.handle('tts:status', () => (tts ? tts.getStatus() : ttsStatus));
 
   // Voix en ligne (Gemini/Edge/ElevenLabs) : non implémenté ici, l'app retombe
-  // automatiquement sur la voix Windows quand `ok:false`.
-  ipcMain.handle('tts:audio', async () => ({
-    ok: false,
-    error: "Voix en ligne indisponible dans cette version : la voix Windows de l'hôte Python est utilisée."
-  }));
+  // Synthèse vocale unifiée (`free-voice-api` : POST /v1/audio/speech) si clé unifiée configurée
+  ipcMain.handle('tts:audio', async (event, payload = {}) => {
+    const unifiedKey = String(store.state.unifiedApiKey || '').trim();
+    if (unifiedKey) {
+      const res = await unifiedApi.synthesizeSpeech({
+        apiKey: unifiedKey,
+        baseUrl: store.state.unifiedApiUrl,
+        text: payload.text || payload.input || '',
+        voice: payload.voice || (store.state.engines && store.state.engines.voiceName) || 'fr-FR-DeniseNeural',
+        model: payload.model
+      });
+      if (res.ok) return res;
+      console.warn('[unified-tts] ⚠️', res.error);
+    }
+    return {
+      ok: false,
+      error: "Voix en ligne indisponible : renseignez votre Clé API Unifiée (free-voice-api) dans les réglages, ou utilisez la voix Windows locale."
+    };
+  });
 
   /* ---------------- Module Type Text (saisie dans le champ actif) ---------------- */
   ipcMain.handle('keyboard:type', async (event, payload = {}) => {
@@ -922,6 +937,28 @@ function registerIpc() {
       }
 
       if (!result) {
+        const unifiedKey = String(store.state.unifiedApiKey || '').trim();
+        const useUnified = payload.provider === 'unified'
+          || (unifiedKey && store.state.engines && store.state.engines.reasoning === 'unified');
+        if (useUnified && unifiedKey) {
+          try {
+            result = await unifiedApi.generateChat({
+              apiKey: unifiedKey,
+              baseUrl: store.state.unifiedApiUrl,
+              model: payload.model || (store.state.engines && store.state.engines.model),
+              prompt: payload.prompt,
+              directive: payload.directive || store.state.coreDirectives,
+              history: Array.isArray(payload.history) ? payload.history : store.state.chatHistory,
+              temperature: (store.state.engines && store.state.engines.temperature) ?? 0.85
+            });
+          } catch (unifiedErr) {
+            if (!store.state.geminiApiKey) throw unifiedErr;
+            console.warn('[unified-chat] ⚠️ bascule Gemini:', unifiedErr.message);
+          }
+        }
+      }
+
+      if (!result) {
         result = await gemini.generateResponse({
           provider: payload.provider,
           apiKey: String(payload.key || '').trim() || undefined,
@@ -952,10 +989,18 @@ function registerIpc() {
   });
 
   ipcMain.handle('ai:test-key', async (event, payload = {}) => {
-    const provider = payload.provider === 'groq' ? 'groq' : 'gemini';
+    const provider = payload.provider === 'unified'
+      ? 'unified'
+      : (payload.provider === 'groq' ? 'groq' : 'gemini');
     const key = String(payload.key || '').trim();
     if (!key) return { ok: false, message: 'Clé absente.' };
     try {
+      if (provider === 'unified') {
+        return await unifiedApi.testUnifiedKey({
+          apiKey: key,
+          baseUrl: payload.baseUrl || store.state.unifiedApiUrl
+        });
+      }
       if (provider === 'groq') {
         const res = await gemini.callGroq({ apiKey: key, state: { engines: { model: gemini.GROQ_DEFAULT_MODEL } }, userMessage: 'Ping' });
         return { ok: true, message: `Groq accessible (${res.model}).` };
