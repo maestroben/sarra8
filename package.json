@@ -1,0 +1,29 @@
+{
+  "name": "sarra-final",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "main.js",
+  "scripts": {
+    "start": "node launcher.js",
+    "dev": "vite",
+    "build": "vite build",
+    "electron-dev": "electron ."
+  },
+  "dependencies": {
+    "@google/genai": "^3.6.1",
+    "@pixiv/three-vrm": "^3.4.2",
+    "cors": "^2.8.5",
+    "dotenv": "^18.0.10",
+    "express": "^4.21.0",
+    "screenshot-desktop": "^1.15.0",
+    "sherpa-onnx-node": "^2.0.3",
+    "three": "^0.169.0",
+    "whisper-web": "github:xenova/whisper-web"
+  },
+  "devDependencies": {
+    "cross-env": "^10.1.0",
+    "electron": "^31.0.0",
+    "electron-store": "^8.1.0",
+    "vite": "^5.4.0"
+  }
+}

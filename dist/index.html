@@ -1,0 +1,1353 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- SÉCURITÉ: CSP stricte — aucun script distant, pas d'objets/frames, connexions limitées au local. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file: data:; script-src 'self' file:; style-src 'self' 'unsafe-inline' file:; img-src 'self' data: blob: file:; font-src 'self' data:; connect-src 'self' blob: data: https://generativelanguage.googleapis.com https://api.elevenlabs.io https://api.groq.com https://openrouter.ai http://localhost:3000 http://127.0.0.1:3000 http://localhost:5173 http://127.0.0.1:5173 ws://localhost:5173 ws://127.0.0.1:5173; media-src 'self' blob: https://api.elevenlabs.io; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'">
+    <title>Sarra-Final Avatar</title>
+    <style>
+        /* OVERLAY APP CORRECTION: Click-through via CSS uniquement. */
+        html, body {
+            width: 100vw;
+            height: 100vh;
+            margin: 0;
+            padding: 0;
+            background: transparent;
+            pointer-events: none;  /* Fond transparent = click-through */
+            overflow: hidden;
+        }
+
+        body {
+            font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+        }
+
+        /* Ces éléments captent les clics malgré le fond transparent. */
+        #avatar-container, #config-panel, #mic-btn, #cfg-close-fab {
+            pointer-events: auto;
+        }
+
+        /* OVERLAY APP CORRECTION: dimensions explicites du conteneur de l'avatar. */
+        #avatar-container {
+            width: 400px;
+            height: 400px;
+            position: absolute;
+            left: 100px;
+            top: 100px;
+            pointer-events: auto;
+            /* Curseur piloté en JS selon la position Y de la souris (haut = drag, bas = resize). */
+            cursor: grab;
+        }
+
+        /* OVERLAY APP CORRECTION: le canvas remplit le conteneur de l'avatar. */
+        #scene { width: 100%; height: 100%; }
+
+        /* Canvas de rendu Three.js */
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Bouton micro (icône SVG) */
+        .mic-button {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            pointer-events: auto;
+            background: rgba(0, 0, 0, 0.6);
+            border: none;
+            color: white;
+            font-size: 1.6rem;
+            padding: 10px;
+            border-radius: 50%;
+            cursor: pointer;
+            z-index: 100;
+        }
+        /* Micro : états MUTED / IDLE / LISTENING (always-on VAD). */
+        .mic-button.muted {
+            background: rgba(90, 96, 108, 0.65);
+        }
+        .mic-button.idle {
+            background: rgba(46, 160, 90, 0.75);
+        }
+        .mic-button.listening {
+            background: rgba(220, 40, 40, 0.8);
+            animation: micListeningPulse 1.2s ease-in-out infinite;
+        }
+        @keyframes micListeningPulse {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(220, 40, 40, 0.45); }
+            50% { box-shadow: 0 0 0 10px rgba(220, 40, 40, 0); }
+        }
+        /* Micro physiquement ancré au bas-centre de l'avatar (suit drag/resize). */
+        #mic-btn {
+            position: absolute;
+            bottom: -18px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 50;
+            width: 48px;
+            height: 48px;
+            padding: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.35rem;
+            background: rgba(15, 18, 24, 0.9);
+            border: 2px solid rgba(127, 147, 255, 0.45);
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), 0 0 0 4px rgba(127, 147, 255, 0.08);
+        }
+        /* Bouton discret de fermeture de l'application (overlay sans barre de titre). */
+        .cfg-fab-btn {
+            position: absolute;
+            bottom: -12px;
+            left: calc(50% + 42px);
+            transform: translateX(-50%);
+            z-index: 50;
+            width: 34px;
+            height: 34px;
+            padding: 0;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.95rem;
+            background: rgba(15, 18, 24, 0.85);
+            color: #e6ebf3;
+            border: 1.5px solid rgba(127, 147, 255, 0.4);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.42);
+            cursor: pointer;
+            pointer-events: auto;
+            opacity: 0.65;
+            transition: opacity 0.2s, transform 0.2s, border-color 0.2s, color 0.2s;
+        }
+        .cfg-fab-btn:hover {
+            opacity: 1;
+            color: #7f93ff;
+            border-color: #7f93ff;
+            transform: translateX(-50%) scale(1.08);
+        }
+        /* Variante « Fermer » : rouge discret au survol. */
+        .cfg-fab-btn.close {
+            font-size: 1.05rem;
+            font-weight: 700;
+            color: #ff8b8b;
+            border-color: rgba(255, 90, 90, 0.45);
+            background: rgba(38, 12, 18, 0.88);
+        }
+        .cfg-fab-btn.close:hover {
+            color: #ff5a5a;
+            border-color: #ff5a5a;
+            box-shadow: 0 4px 14px rgba(255, 60, 60, 0.35);
+        }
+
+        /* =====================================================================
+           SARRA · CONFIGURATION — Fenêtre flottante déplaçable & redimensionnable
+           Style fidèle à configuration.html (Ardoise sombre & Indigo #7f93ff)
+           ===================================================================== */
+        .config-panel-v2 {
+            color-scheme: dark;
+            --bg: #0f1218;
+            --pn: #151a23;
+            --pn2: #1b212c;
+            --tx: #e6ebf3;
+            --mu: #94a0b4;
+            --ln: #28303d;
+            --ac: #7f93ff;
+            --ac2: #232c48;
+            --ok: #3ecf8e;
+            --warn: #ffb454;
+            --err: #ff7373;
+
+            position: fixed;
+            top: 24px;
+            right: 24px;
+            width: min(640px, calc(100vw - 32px));
+            height: min(760px, calc(100vh - 32px));
+            min-width: 380px;
+            min-height: 360px;
+            max-width: calc(100vw - 16px);
+            max-height: calc(100vh - 16px);
+
+            display: none;
+            flex-direction: column;
+            overflow: hidden;
+            z-index: 10000;
+            pointer-events: auto;
+
+            background: var(--bg);
+            color: var(--tx);
+            border: 1px solid var(--ln);
+            border-radius: 14px;
+            box-shadow: 0 24px 70px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.03) inset;
+            font: 13px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif;
+            container-type: inline-size;
+            container-name: sarra-cfg;
+        }
+        .config-panel-v2.is-open { display: flex; }
+        .config-panel-v2.is-dragging,
+        .config-panel-v2.is-resizing {
+            user-select: none;
+            border-color: var(--ac);
+            box-shadow: 0 28px 80px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(127, 147, 255, 0.35);
+        }
+        .config-panel-v2.is-collapsed {
+            height: auto !important;
+            min-height: 0 !important;
+        }
+        .config-panel-v2.is-collapsed .panel-body,
+        .config-panel-v2.is-collapsed .panel-footer,
+        .config-panel-v2.is-collapsed .panel-resize-handle,
+        .config-panel-v2.is-collapsed .panel-resize-edge {
+            display: none !important;
+        }
+
+        .config-panel-v2 *,
+        .config-panel-v2 *::before,
+        .config-panel-v2 *::after {
+            box-sizing: border-box;
+        }
+
+        /* Barre de titre déplaçable à la souris */
+        .config-panel-v2 header.panel-header-drag {
+            flex-shrink: 0;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 11px 16px;
+            background: var(--pn);
+            border-bottom: 1px solid var(--ln);
+            cursor: move;
+            user-select: none;
+            touch-action: none;
+        }
+        .config-panel-v2.is-collapsed header.panel-header-drag {
+            border-bottom: none;
+        }
+        .config-panel-v2 header .grip {
+            width: 18px;
+            height: 26px;
+            display: grid;
+            place-items: center;
+            color: var(--mu);
+            cursor: move;
+            user-select: none;
+            letter-spacing: -2px;
+            font-size: 15px;
+            flex-shrink: 0;
+        }
+        .config-panel-v2 header h1 {
+            font-size: 15px;
+            margin: 0;
+            font-weight: 600;
+            letter-spacing: .01em;
+            color: var(--tx);
+            white-space: nowrap;
+        }
+        .config-panel-v2 header .badge {
+            font-size: 10px;
+            color: var(--mu);
+            border: 1px solid var(--ln);
+            border-radius: 999px;
+            padding: 2px 8px;
+            white-space: nowrap;
+        }
+        .config-panel-v2 header .badge.dirty {
+            color: var(--warn);
+            border-color: rgba(255, 180, 84, 0.45);
+        }
+        .config-panel-v2 header .badge.saved {
+            color: var(--ok);
+            border-color: rgba(62, 207, 142, 0.4);
+        }
+        .config-panel-v2 header .spacer { flex: 1; min-width: 8px; }
+        .config-panel-v2 header .hint {
+            font-size: 11px;
+            color: var(--mu);
+            white-space: nowrap;
+        }
+        .config-panel-v2 header .size-pill {
+            font-size: 10px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            color: var(--mu);
+            background: var(--pn2);
+            border: 1px solid var(--ln);
+            border-radius: 999px;
+            padding: 2px 8px;
+            white-space: nowrap;
+        }
+        .config-panel-v2 header button.icon-btn {
+            padding: 5px 8px;
+            min-width: 28px;
+            line-height: 1;
+        }
+        @container sarra-cfg (max-width: 600px) {
+            .config-panel-v2 header .hint { display: none; }
+        }
+        @container sarra-cfg (max-width: 460px) {
+            .config-panel-v2 header .size-pill,
+            .config-panel-v2 header .badge { display: none; }
+        }
+
+        /* Corps principal scrollable */
+        .config-panel-v2 main.panel-body {
+            flex: 1 1 auto;
+            min-height: 0;
+            overflow-y: auto;
+            overflow-x: hidden;
+            padding: 14px 16px 24px;
+            scrollbar-width: thin;
+            scrollbar-color: var(--ln) transparent;
+        }
+        .config-panel-v2 main.panel-body::-webkit-scrollbar { width: 7px; }
+        .config-panel-v2 main.panel-body::-webkit-scrollbar-thumb {
+            background: var(--ln);
+            border-radius: 999px;
+        }
+
+        .config-panel-v2 section {
+            background: var(--pn);
+            border: 1px solid var(--ln);
+            border-radius: 12px;
+            margin: 0 0 12px;
+            overflow: hidden;
+        }
+        .config-panel-v2 section:last-child { margin-bottom: 0; }
+        .config-panel-v2 section > h2 {
+            margin: 0;
+            padding: 11px 14px;
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: .08em;
+            text-transform: uppercase;
+            color: var(--mu);
+            border-bottom: 1px solid var(--ln);
+        }
+        .config-panel-v2 .body {
+            padding: 12px 14px;
+            display: grid;
+            gap: 10px;
+        }
+
+        /* Champs, grilles et boutons identiques à configuration.html */
+        .config-panel-v2 label.field {
+            display: grid;
+            gap: 4px;
+            font-size: 12px;
+            color: var(--mu);
+        }
+        .config-panel-v2 .field-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        .config-panel-v2 output {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 11px;
+            color: var(--tx);
+            font-weight: 600;
+        }
+        .config-panel-v2 input[type="text"],
+        .config-panel-v2 input[type="password"],
+        .config-panel-v2 input[type="number"],
+        .config-panel-v2 select,
+        .config-panel-v2 textarea {
+            width: 100%;
+            background: var(--bg);
+            color: var(--tx);
+            border: 1px solid var(--ln);
+            border-radius: 8px;
+            padding: 8px 10px;
+            font: inherit;
+        }
+        .config-panel-v2 input[type="range"] {
+            width: 100%;
+            accent-color: var(--ac);
+            cursor: pointer;
+            margin: 2px 0;
+        }
+        .config-panel-v2 textarea {
+            min-height: 96px;
+            resize: vertical;
+        }
+        .config-panel-v2 input:focus-visible,
+        .config-panel-v2 select:focus-visible,
+        .config-panel-v2 textarea:focus-visible,
+        .config-panel-v2 button:focus-visible,
+        .config-panel-v2 a:focus-visible {
+            outline: 2px solid var(--ac);
+            outline-offset: 1px;
+        }
+
+        .config-panel-v2 .input-secret {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .config-panel-v2 .input-secret input { flex: 1; min-width: 0; }
+        .config-panel-v2 .btn-eye {
+            padding: 7px 9px;
+            flex-shrink: 0;
+            background: var(--pn2);
+        }
+
+        .config-panel-v2 .row {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .config-panel-v2 .row > * {
+            flex: 1 1 200px;
+            min-width: 0;
+        }
+        .config-panel-v2 .inline {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .config-panel-v2 button,
+        .config-panel-v2 .btn-link-ghost {
+            background: var(--ac2);
+            color: var(--tx);
+            border: 1px solid var(--ln);
+            border-radius: 8px;
+            padding: 8px 12px;
+            font: inherit;
+            cursor: pointer;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+            transition: border-color 0.15s, background-color 0.15s;
+        }
+        .config-panel-v2 button:hover,
+        .config-panel-v2 .btn-link-ghost:hover { border-color: var(--ac); }
+        .config-panel-v2 button.primary {
+            background: var(--ac);
+            border-color: var(--ac);
+            color: #0b0f16;
+            font-weight: 600;
+        }
+        .config-panel-v2 button.primary:hover { filter: brightness(1.06); }
+        .config-panel-v2 button.ghost,
+        .config-panel-v2 .btn-link-ghost {
+            background: transparent;
+            color: var(--tx);
+        }
+        .config-panel-v2 button.danger {
+            border-color: #5b2b2b;
+            color: var(--err);
+            background: transparent;
+        }
+        .config-panel-v2 button.danger:hover {
+            border-color: var(--err);
+            background: rgba(255, 115, 115, 0.08);
+        }
+        .config-panel-v2 button.confirming {
+            background: var(--err) !important;
+            border-color: var(--err) !important;
+            color: #0b0f16 !important;
+            font-weight: 600;
+        }
+        .config-panel-v2 button:disabled {
+            opacity: .55;
+            cursor: default;
+        }
+
+        /* Cartes toggle */
+        .config-panel-v2 .toggle {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 8px 10px;
+            background: var(--pn2);
+            border: 1px solid var(--ln);
+            border-radius: 9px;
+            cursor: pointer;
+        }
+        .config-panel-v2 .toggle input {
+            width: auto;
+            accent-color: var(--ac);
+            flex-shrink: 0;
+        }
+        .config-panel-v2 .toggle span {
+            font-size: 12px;
+            color: var(--tx);
+        }
+        .config-panel-v2 .toggle small {
+            display: block;
+            color: var(--mu);
+            font-size: 11px;
+            font-weight: 400;
+        }
+
+        .config-panel-v2 .note {
+            font-size: 11px;
+            color: var(--mu);
+            margin: 0;
+            line-height: 1.45;
+        }
+        .config-panel-v2 .status,
+        .config-panel-v2 .status-indicator {
+            font-size: 11px;
+            color: var(--mu);
+            min-height: 16px;
+        }
+        .config-panel-v2 .status.ok,
+        .config-panel-v2 .status-indicator.success { color: var(--ok); }
+        .config-panel-v2 .status.err,
+        .config-panel-v2 .status-indicator.error { color: var(--err); }
+        .config-panel-v2 .status.warn,
+        .config-panel-v2 .status-indicator.loading { color: var(--warn); }
+
+        .config-panel-v2 .key-badge {
+            font-size: 10px;
+            border-radius: 999px;
+            padding: 2px 8px;
+            border: 1px solid var(--ln);
+            color: var(--mu);
+            margin-left: 6px;
+            vertical-align: middle;
+        }
+        .config-panel-v2 .key-badge.on {
+            color: var(--ok);
+            border-color: #245c43;
+        }
+
+        /* Clés alternatives repliables pour garder la vue principale épurée */
+        .config-panel-v2 details.alt-keys {
+            background: var(--pn2);
+            border: 1px solid var(--ln);
+            border-radius: 10px;
+            padding: 8px 10px;
+        }
+        .config-panel-v2 details.alt-keys summary {
+            cursor: pointer;
+            font-size: 12px;
+            color: var(--tx);
+            font-weight: 500;
+            list-style: none;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        .config-panel-v2 details.alt-keys summary::-webkit-details-marker { display: none; }
+        .config-panel-v2 details.alt-keys summary::after {
+            content: '▾';
+            color: var(--mu);
+            transition: transform 0.15s;
+        }
+        .config-panel-v2 details.alt-keys[open] summary::after {
+            transform: rotate(180deg);
+        }
+        .config-panel-v2 details.alt-keys .alt-body {
+            display: grid;
+            gap: 10px;
+            padding-top: 10px;
+            margin-top: 8px;
+            border-top: 1px solid var(--ln);
+        }
+
+        /* Liste mémoire */
+        .config-panel-v2 .memory-list {
+            display: grid;
+            gap: 6px;
+            max-height: 220px;
+            overflow: auto;
+            padding: 0;
+            margin: 0;
+            list-style: none;
+        }
+        .config-panel-v2 .memory-list li {
+            display: flex;
+            gap: 8px;
+            align-items: flex-start;
+            background: var(--pn2);
+            border: 1px solid var(--ln);
+            border-radius: 8px;
+            padding: 7px 9px;
+        }
+        .config-panel-v2 .memory-list .kind {
+            font-size: 10px;
+            color: var(--ac);
+            text-transform: uppercase;
+            letter-spacing: .06em;
+            white-space: nowrap;
+            padding-top: 2px;
+            min-width: 58px;
+        }
+        .config-panel-v2 .memory-list .text {
+            flex: 1;
+            font-size: 12px;
+            overflow-wrap: anywhere;
+        }
+        .config-panel-v2 .memory-list button {
+            padding: 2px 7px;
+            font-size: 11px;
+        }
+        .config-panel-v2 .stats {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .config-panel-v2 .stats span {
+            background: var(--pn2);
+            border: 1px solid var(--ln);
+            border-radius: 999px;
+            padding: 3px 10px;
+            font-size: 11px;
+            color: var(--mu);
+        }
+        .config-panel-v2 .stats b {
+            color: var(--tx);
+            font-weight: 600;
+        }
+
+        /* Chips & grilles */
+        .config-panel-v2 .chip-row {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+        .config-panel-v2 .chip-btn {
+            padding: 5px 10px;
+            font-size: 11px;
+            border-radius: 999px;
+            background: var(--pn2);
+        }
+        .config-panel-v2 .chip-btn.active {
+            background: var(--ac);
+            border-color: var(--ac);
+            color: #0b0f16;
+            font-weight: 600;
+        }
+        .config-panel-v2 .scale-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+            gap: 10px;
+        }
+
+        .config-panel-v2 kbd,
+        #onboarding-modal kbd {
+            font: 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            background: var(--pn2, #1b212c);
+            border: 1px solid var(--ln, #28303d);
+            border-bottom-width: 2px;
+            border-radius: 5px;
+            padding: 1px 5px;
+            color: var(--tx, #e6ebf3);
+        }
+
+        /* Pied de fenêtre sticky */
+        .config-panel-v2 footer.panel-footer {
+            flex-shrink: 0;
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            padding: 11px 16px;
+            background: var(--bg);
+            border-top: 1px solid var(--ln);
+        }
+        .config-panel-v2 footer .spacer { flex: 1; }
+        .config-panel-v2 footer .save-state {
+            font-size: 11px;
+            color: var(--mu);
+            min-width: 160px;
+        }
+        .config-panel-v2 footer .save-state.success { color: var(--ok); }
+        .config-panel-v2 footer .save-state.error { color: var(--err); }
+        .config-panel-v2 footer .save-state.warn { color: var(--warn); }
+
+        /* Poignées de redimensionnement (bords + coins) */
+        .panel-resize-edge {
+            position: absolute;
+            z-index: 25;
+            touch-action: none;
+        }
+        .panel-resize-edge[data-resize="e"] {
+            top: 44px; right: 0; bottom: 16px; width: 6px;
+            cursor: ew-resize;
+        }
+        .panel-resize-edge[data-resize="w"] {
+            top: 44px; left: 0; bottom: 16px; width: 6px;
+            cursor: ew-resize;
+        }
+        .panel-resize-edge[data-resize="s"] {
+            left: 16px; right: 16px; bottom: 0; height: 6px;
+            cursor: ns-resize;
+        }
+        .panel-resize-handle {
+            position: absolute;
+            width: 16px;
+            height: 16px;
+            z-index: 30;
+            touch-action: none;
+        }
+        .panel-resize-handle[data-resize="se"] {
+            right: 2px; bottom: 2px;
+            cursor: nwse-resize;
+        }
+        .panel-resize-handle[data-resize="se"]::after {
+            content: '';
+            position: absolute;
+            right: 3px; bottom: 3px;
+            width: 9px; height: 9px;
+            border-right: 2px solid rgba(148, 160, 180, 0.55);
+            border-bottom: 2px solid rgba(148, 160, 180, 0.55);
+            border-bottom-right-radius: 2px;
+            transition: border-color 0.15s;
+        }
+        .panel-resize-handle[data-resize="se"]:hover::after {
+            border-color: var(--ac);
+        }
+        .panel-resize-handle[data-resize="sw"] {
+            left: 2px; bottom: 2px;
+            cursor: nesw-resize;
+        }
+
+        /* =====================================================================
+           ONBOARDING — Style harmonisé avec configuration.html
+           ===================================================================== */
+        #onboarding-modal {
+            color-scheme: dark;
+            --bg: #0f1218;
+            --pn: #151a23;
+            --pn2: #1b212c;
+            --tx: #e6ebf3;
+            --mu: #94a0b4;
+            --ln: #28303d;
+            --ac: #7f93ff;
+            --ac2: #232c48;
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(11, 14, 20, 0.88);
+            backdrop-filter: blur(8px);
+            align-items: center;
+            justify-content: center;
+            padding: 18px;
+            z-index: 9500;
+            pointer-events: auto;
+            font: 13px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif;
+            color: var(--tx);
+        }
+        .onboarding-box {
+            width: min(520px, 100%);
+            background: var(--pn);
+            border: 1px solid var(--ln);
+            border-radius: 16px;
+            padding: 20px;
+            box-shadow: 0 24px 70px rgba(0, 0, 0, 0.72);
+            color: var(--tx);
+        }
+        .onboarding-box h2 {
+            margin: 0 0 6px;
+            font-size: 18px;
+            color: var(--tx);
+        }
+        .onboarding-box > p {
+            margin: 0 0 14px;
+            color: var(--mu);
+            font-size: 12px;
+        }
+        .onboarding-box .ob-body {
+            display: grid;
+            gap: 12px;
+        }
+        .onboarding-box label.field {
+            display: grid;
+            gap: 4px;
+            font-size: 12px;
+            color: var(--mu);
+        }
+        .onboarding-box input {
+            width: 100%;
+            box-sizing: border-box;
+            background: var(--bg);
+            color: var(--tx);
+            border: 1px solid var(--ln);
+            border-radius: 8px;
+            padding: 8px 10px;
+            font: inherit;
+        }
+        .onboarding-box input:focus-visible {
+            outline: 2px solid var(--ac);
+            outline-offset: 1px;
+        }
+        .onboarding-box .note {
+            font-size: 11px;
+            color: var(--mu);
+            margin: 0;
+        }
+        .onboarding-box .actions {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            margin-top: 6px;
+        }
+        .onboarding-box button {
+            background: var(--ac2);
+            color: var(--tx);
+            border: 1px solid var(--ln);
+            border-radius: 8px;
+            padding: 8px 14px;
+            font: inherit;
+            cursor: pointer;
+        }
+        .onboarding-box button.primary {
+            background: var(--ac);
+            border-color: var(--ac);
+            color: #0b0f16;
+            font-weight: 600;
+        }
+        .onboarding-box button.ghost {
+            background: transparent;
+            color: var(--tx);
+        }
+        .onboarding-box button.btn-inline-link {
+            background: transparent;
+            border: 1px solid transparent;
+            color: var(--ac);
+            padding: 2px 6px;
+            font-size: 11px;
+        }
+        .onboarding-box .status {
+            font-size: 11px;
+            color: #ff7373;
+        }
+
+        /* ── Chat de l'avatar (bulles + saisie) ───────────────────────────────
+           Affichage piloté par la case « Afficher le chat » du panneau de
+           configuration (clé localStorage : chatVisible). */
+        .sarra-chat {
+            position: fixed;
+            left: 50%;
+            bottom: 18px;
+            transform: translateX(-50%);
+            width: min(92vw, 420px);
+            max-height: 46vh;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            z-index: 9998;
+            pointer-events: auto;
+            font: 13px/1.4 "Segoe UI", system-ui, -apple-system, sans-serif;
+        }
+        .sarra-chat[hidden] { display: none !important; }
+        .sarra-chat-log {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            overflow-y: auto;
+            max-height: 34vh;
+            padding: 2px 4px;
+            scrollbar-width: thin;
+        }
+        .sarra-chat-msg {
+            max-width: 85%;
+            padding: 8px 12px;
+            border-radius: 12px;
+            background: rgba(20, 12, 28, 0.92);
+            color: #f6efe7;
+            border: 1px solid rgba(246, 239, 231, 0.14);
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+        .sarra-chat-msg.user {
+            align-self: flex-end;
+            background: linear-gradient(135deg, rgba(247, 37, 133, 0.92), rgba(245, 165, 36, 0.92));
+            color: #180a12;
+            border-color: rgba(0, 0, 0, 0.12);
+        }
+        .sarra-chat-msg.assistant { align-self: flex-start; }
+        .sarra-chat-msg.pending { opacity: 0.72; font-style: italic; }
+        .sarra-chat-form { display: flex; gap: 8px; }
+        #sarra-text {
+            flex: 1;
+            min-width: 0;
+            padding: 11px 14px;
+            border-radius: 12px;
+            border: 1px solid rgba(246, 239, 231, 0.22);
+            background: rgba(20, 12, 28, 0.92);
+            color: #f6efe7;
+            font: 14px system-ui;
+            outline: none;
+        }
+        #sarra-text:focus { border-color: rgba(247, 37, 133, 0.65); }
+        #sarra-send {
+            padding: 11px 18px;
+            border-radius: 12px;
+            border: none;
+            background: linear-gradient(135deg, #f72585, #f5a524);
+            color: #180a12;
+            font: 600 14px system-ui;
+            cursor: pointer;
+        }
+    </style>
+  <script type="module" crossorigin src="./assets/index-BwundLnC.js"></script>
+</head>
+<body>
+    <div id="avatar-container">
+        <div id="scene"></div>
+        <!-- Bouton micro attaché au bas-centre exact du conteneur (suit l'avatar) -->
+        <button id="mic-btn" class="mic-button" title="Activer le microphone">🎤</button>
+        <button id="cfg-close-fab" class="cfg-fab-btn close" type="button" title="Fermer Sarra">✕</button>
+    </div>
+
+    <!-- Chat de l'avatar : bulles de conversation + saisie texte.
+         Masquable depuis le panneau (case « Afficher le chat »). -->
+    <div id="sarra-chat" class="sarra-chat" aria-label="Conversation avec l'avatar">
+        <div id="sarra-chat-log" class="sarra-chat-log" role="log" aria-live="polite" aria-relevant="additions"></div>
+        <div class="sarra-chat-form">
+            <input id="sarra-text" type="text" autocomplete="off" placeholder="Écris à Sarra…" aria-label="Message pour Sarra">
+            <button id="sarra-send" type="button">Envoyer</button>
+        </div>
+    </div>
+
+    <!-- Modal d'onboarding premier démarrage -->
+    <div id="onboarding-modal">
+        <div class="onboarding-box" role="dialog" aria-labelledby="onboarding-title" aria-modal="true">
+            <h2 id="onboarding-title">Bienvenue dans Sarra</h2>
+            <p>Quelques instants de personnalisation : le nom de votre avatar, le vôtre, et votre clé API Gemini (voix et raisonnement par défaut).</p>
+            <div class="ob-body">
+                <label class="field">Nom de l'avatar
+                    <input type="text" id="avatarName" maxlength="40" autocomplete="off" value="Sarra" placeholder="Sarra">
+                </label>
+                <label class="field">Votre nom
+                    <input type="text" id="userName" maxlength="40" autocomplete="off" placeholder="Votre prénom">
+                </label>
+                <label class="field">Clé API Gemini
+                    <input type="password" id="apiKey" autocomplete="off" spellcheck="false" placeholder="AIza…">
+                </label>
+                <p class="note">Sans clé, vous pourrez l'ajouter plus tard avec <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>. <button type="button" id="btn-create-gemini-key" class="btn-inline-link">Obtenir une clé ↗</button></p>
+                <div class="actions">
+                    <button type="button" id="btn-start-sarra" class="primary" onclick="document.getElementById('btn-save-onboard').click()">Commencer</button>
+                    <button type="button" id="btn-save-onboard" hidden>Sauvegarder</button>
+                    <button type="button" id="btn-skip-onboarding" class="ghost">Plus tard</button>
+                    <span id="ob-status" class="status" role="status" aria-live="polite"></span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Panneau de configuration (déplaçable à la souris + redimensionnable) -->
+    <div id="config-panel" class="config-panel-v2" role="dialog" aria-label="Sarra · Configuration">
+        <header class="panel-header-drag">
+            <span class="grip" id="drag-handle" title="Glisser pour déplacer la fenêtre" aria-hidden="true">⣿</span>
+            <h1>Sarra · Configuration</h1>
+            <span class="badge" id="saved-badge">sauvegardé</span>
+            <span class="spacer"></span>
+            <span class="hint"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd> ferme · <kbd>Ctrl</kbd>+<kbd>S</kbd> sauvegarde</span>
+            <span id="panel-size-hud" class="size-pill" title="Dimensions du panneau">640 × 760</span>
+            <button id="cfg-reset-layout" type="button" class="ghost icon-btn" title="Réinitialiser position et taille">↺</button>
+            <button id="cfg-minimize" type="button" class="ghost icon-btn" title="Replier / Déplier">—</button>
+            <button id="cfg-close" type="button" class="ghost" title="Fermer (Échap)">Fermer</button>
+        </header>
+
+        <main class="panel-body">
+            <!-- 1. Identité -->
+            <section>
+                <h2>Identité</h2>
+                <div class="body">
+                    <div class="row">
+                        <label class="field">Nom de l'avatar
+                            <input id="cfg-avatar-name" type="text" maxlength="40" autocomplete="off" placeholder="Sarra">
+                        </label>
+                        <label class="field">Votre nom (utilisateur)
+                            <input id="cfg-user-name" type="text" maxlength="40" autocomplete="off" placeholder="Votre prénom">
+                        </label>
+                    </div>
+                    <p class="note">Ces noms personnalisent l'identité envoyée à l'IA : l'avatar se présente avec son nom et s'adresse à vous par le vôtre.</p>
+                </div>
+            </section>
+
+            <!-- 2. Moteurs IA et voix -->
+            <section>
+                <h2>Moteurs IA et voix</h2>
+                <div class="body">
+                    <div class="row">
+                        <label class="field">Moteur de raisonnement
+                            <select id="cfg-reasoning-provider">
+                                <option value="gemini">Gemini · Flash-Lite (par défaut)</option>
+                                <option value="groq">Groq · Llama 3.3 70B</option>
+                                <option value="openrouter">OpenRouter · Modèles gratuits</option>
+                            </select>
+                        </label>
+                        <label class="field">Modèle Gemini prioritaire
+                            <select id="cfg-reasoning-model">
+                                <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (recommandé)</option>
+                                <option value="gemini-flash-lite-latest">Gemini Flash-Lite Latest</option>
+                                <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash-Lite</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div class="row">
+                        <label class="field">Synthèse vocale (Voix)
+                            <select id="cfg-tts-provider">
+                                <option value="local-tts">TTS Local Hors-ligne · Supertonic 3 (par défaut)</option>
+                                <option value="gemini-tts">Gemini TTS · voix neurale HD</option>
+                                <option value="elevenlabs">ElevenLabs · voix ultra-réaliste</option>
+                                <option value="browser">Navigateur / Système · Web Speech</option>
+                            </select>
+                        </label>
+                        <label class="field">Voix Gemini TTS
+                            <select id="cfg-gemini-tts-voice">
+                                <option value="Kore">Kore (Féminine douce · défaut)</option>
+                                <option value="Aoede">Aoede (Féminine expressive)</option>
+                                <option value="Leda">Leda (Féminine posée)</option>
+                                <option value="Zephyr">Zephyr (Claire & dynamique)</option>
+                                <option value="Puck">Puck (Vif)</option>
+                                <option value="Charon">Charon (Grave)</option>
+                                <option value="Fenrir">Fenrir (Profonde)</option>
+                                <option value="Orus">Orus (Posée)</option>
+                            </select>
+                        </label>
+                    </div>
+                    <label class="field">
+                        <span>Clé API Gemini <span id="key-badge-gemini" class="key-badge">non configurée</span></span>
+                        <div class="input-secret">
+                            <input id="cfg-gemini-key" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…">
+                            <button type="button" class="btn-eye" data-toggle-secret="cfg-gemini-key" title="Afficher/masquer la clé">👁️</button>
+                        </div>
+                    </label>
+                    <div class="inline">
+                        <button type="button" class="btn-test" data-test="gemini">Tester la clé</button>
+                        <button type="button" class="btn-test" data-test="gemini-tts">Écouter la voix</button>
+                        <a class="api-link btn-link-ghost" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Obtenir une clé ↗</a>
+                        <span id="status-gemini" class="status-indicator" aria-live="polite"></span>
+                        <span id="status-gemini-tts" class="status-indicator" aria-live="polite"></span>
+                    </div>
+
+                    <label class="toggle">
+                        <input id="cfg-auto-fallback" type="checkbox" checked>
+                        <span>Bascule automatique entre modèles Gemini (Fallback)
+                            <small>Bascule automatiquement vers les autres modèles Flash-Lite en cas de quota ou surcharge.</small>
+                        </span>
+                    </label>
+                    <label class="toggle">
+                        <input id="cfg-screen-vision" type="checkbox" checked>
+                        <span>Vision d'écran IA
+                            <small>Capture et compresse l'écran à chaque requête pour répondre sur ce que vous affichez.</small>
+                        </span>
+                    </label>
+                    <div class="inline">
+                        <button id="btn-test-vision" type="button" class="ghost">Tester la capture d'écran</button>
+                        <span id="status-vision" class="status-indicator" aria-live="polite"></span>
+                    </div>
+                    <img id="vision-preview" alt="Aperçu capture écran" style="display:none;max-width:100%;max-height:140px;border-radius:8px;border:1px solid var(--ln);object-fit:contain;background:#000">
+
+                    <details id="alt-providers-details" class="alt-keys">
+                        <summary>Fournisseurs alternatifs, voix système &amp; mode démo (Groq, OpenRouter, ElevenLabs, Web Speech)</summary>
+                        <div class="alt-body">
+                            <label class="field">
+                                <span>Clé Gemini TTS dédiée (optionnelle — utilise la clé Gemini sinon) <span id="key-badge-gemini-tts" class="key-badge">auto</span></span>
+                                <div class="input-secret">
+                                    <input id="cfg-gemini-tts-key" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…">
+                                    <button type="button" class="btn-eye" data-toggle-secret="cfg-gemini-tts-key" title="Afficher/masquer">👁️</button>
+                                </div>
+                            </label>
+
+                            <label class="field">
+                                <span>Clé API Groq <span id="key-badge-groq" class="key-badge">non configurée</span></span>
+                                <div class="input-secret">
+                                    <input id="cfg-groq-key" type="password" autocomplete="off" spellcheck="false" placeholder="gsk_…">
+                                    <button type="button" class="btn-eye" data-toggle-secret="cfg-groq-key" title="Afficher/masquer">👁️</button>
+                                </div>
+                            </label>
+                            <div class="inline">
+                                <button type="button" class="btn-test" data-test="groq">Tester Groq</button>
+                                <a class="api-link btn-link-ghost" href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Obtenir une clé ↗</a>
+                                <span id="status-groq" class="status-indicator" aria-live="polite"></span>
+                            </div>
+
+                            <label class="field">
+                                <span>Clé API OpenRouter <span id="key-badge-openrouter" class="key-badge">non configurée</span></span>
+                                <div class="input-secret">
+                                    <input id="cfg-openrouter-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-or-…">
+                                    <button type="button" class="btn-eye" data-toggle-secret="cfg-openrouter-key" title="Afficher/masquer">👁️</button>
+                                </div>
+                            </label>
+                            <div class="inline">
+                                <button type="button" class="btn-test" data-test="openrouter">Tester OpenRouter</button>
+                                <a class="api-link btn-link-ghost" href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">Obtenir une clé ↗</a>
+                                <span id="status-openrouter" class="status-indicator" aria-live="polite"></span>
+                            </div>
+
+                            <div class="row">
+                                <label class="field">
+                                    <span>Clé API ElevenLabs <span id="key-badge-elevenlabs" class="key-badge">non configurée</span></span>
+                                    <div class="input-secret">
+                                        <input id="cfg-elevenlabs-key" type="password" autocomplete="off" spellcheck="false" placeholder="Clé ElevenLabs…">
+                                        <button type="button" class="btn-eye" data-toggle-secret="cfg-elevenlabs-key" title="Afficher/masquer">👁️</button>
+                                    </div>
+                                </label>
+                                <label class="field">Voix ElevenLabs
+                                    <select id="cfg-elevenlabs-voice">
+                                        <option value="Rachel">Rachel (Féminine douce)</option>
+                                        <option value="Domi">Domi (Féminine énergique)</option>
+                                        <option value="Bella">Bella (Féminine chaleureuse)</option>
+                                        <option value="Antoni">Antoni (Masculin posé)</option>
+                                        <option value="Elli">Elli (Jeune féminine)</option>
+                                        <option value="Josh">Josh (Masculin grave)</option>
+                                        <option value="Arnold">Arnold (Masculin robuste)</option>
+                                        <option value="Adam">Adam (Narration)</option>
+                                        <option value="Sam">Sam (Masculin naturel)</option>
+                                    </select>
+                                </label>
+                            </div>
+                            <div class="inline">
+                                <button type="button" class="btn-test" data-test="elevenlabs">Tester ElevenLabs</button>
+                                <span id="status-elevenlabs" class="status-indicator" aria-live="polite"></span>
+                            </div>
+
+                            <div class="row">
+                                <label class="field">Voix locale hors-ligne (Supertonic 3)
+                                    <select id="cfg-local-tts-voice">
+                                        <option value="F1">F1 · Féminine claire (défaut)</option>
+                                        <option value="F2">F2 · Féminine douce</option>
+                                        <option value="F3">F3 · Féminine posée</option>
+                                        <option value="F4">F4 · Féminine dynamique</option>
+                                        <option value="F5">F5 · Féminine chaleureuse</option>
+                                        <option value="M1">M1 · Masculine posée</option>
+                                        <option value="M2">M2 · Masculine grave</option>
+                                        <option value="M3">M3 · Masculine claire</option>
+                                        <option value="M4">M4 · Masculine dynamique</option>
+                                        <option value="M5">M5 · Masculine narration</option>
+                                    </select>
+                                </label>
+                                <div class="field" style="align-self:end">
+                                    <div class="inline">
+                                        <button type="button" class="btn-test" data-test="local-tts">Écouter TTS local</button>
+                                        <span id="status-local-tts" class="status-indicator" aria-live="polite"></span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="row">
+                                <label class="field">Voix Navigateur / Système (Web Speech)
+                                    <select id="cfg-browser-voice"></select>
+                                </label>
+                                <div class="field" style="align-self:end">
+                                    <div class="inline">
+                                        <button type="button" class="btn-test" data-test="browser-voice">Écouter voix système</button>
+                                        <span id="status-browser-voice" class="status-indicator" aria-live="polite"></span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <label class="toggle">
+                                <input id="cfg-demo-mode" type="checkbox">
+                                <span>Mode Démo / Cache hors-ligne
+                                    <small>Sert les réponses pré-générées depuis le cache local sans consommer de quota.</small>
+                                </span>
+                            </label>
+                            <div class="inline">
+                                <button id="btn-precache-demo" type="button" class="ghost">Pré-générer 10 réponses démo</button>
+                                <span id="precache-status" class="status" aria-live="polite"></span>
+                            </div>
+                        </div>
+                    </details>
+                    <p class="note">Les clés sont enregistrées localement dans le navigateur/application. Gemini est la voix et le moteur de raisonnement par défaut.</p>
+                </div>
+            </section>
+
+            <!-- 3. Directives principales -->
+            <section>
+                <h2>Directives principales de l'avatar</h2>
+                <div class="body">
+                    <label class="field">Comportement, ton et personnalité (4000 caractères)
+                        <textarea id="cfg-core-directives" maxlength="4000" spellcheck="true" placeholder="Décrivez la personnalité de l'avatar…"></textarea>
+                    </label>
+                    <div class="inline">
+                        <select id="directive-template" aria-label="Modèle de directives" style="max-width:200px">
+                            <option value="">Modèle…</option>
+                            <option value="friendly">Amicale</option>
+                            <option value="professional">Professionnelle</option>
+                            <option value="pedagogical">Pédagogue</option>
+                            <option value="humorous">Humoristique</option>
+                        </select>
+                        <div class="chip-row">
+                            <button type="button" class="chip-btn btn-preset" data-preset="friendly">Amicale</button>
+                            <button type="button" class="chip-btn btn-preset" data-preset="professional">Pro</button>
+                            <button type="button" class="chip-btn btn-preset" data-preset="pedagogical">Pédagogue</button>
+                            <button type="button" class="chip-btn btn-preset" data-preset="humorous">Humour</button>
+                        </div>
+                        <span class="status"><span id="directive-count">0</span> / 4000</span>
+                        <span style="flex:1"></span>
+                        <button id="reset-directives" type="button" class="ghost">Réinitialiser</button>
+                    </div>
+                    <p class="note">Les directives sont combinées à l'identité et à la mémoire persistante avant chaque réponse.</p>
+                </div>
+            </section>
+
+            <!-- 4. Mémoire persistante -->
+            <section>
+                <h2>Mémoire persistante</h2>
+                <div class="body">
+                    <label class="toggle">
+                        <input id="cfg-memory-enabled" type="checkbox" checked>
+                        <span>Mémoire de l'avatar
+                            <small>Conserve les derniers échanges (plafond 10) pour assurer la continuité conversationnelle.</small>
+                        </span>
+                    </label>
+                    <div class="row">
+                        <label class="field">Taille maximale (0 à 10 échanges)
+                            <input id="cfg-memory-size" type="number" min="0" max="10" step="1" value="10">
+                        </label>
+                        <div class="field" style="align-self:end">
+                            <div class="stats" id="memory-stats"></div>
+                        </div>
+                    </div>
+                    <ul class="memory-list" id="memory-preview"></ul>
+                    <div class="inline">
+                        <button id="btn-view-memory" type="button" class="ghost">Rafraîchir</button>
+                        <button id="btn-clear-memory" type="button" class="danger">Effacer la mémoire</button>
+                        <span id="memory-status" class="status" aria-live="polite"></span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 5. Lipsync et mâchoire -->
+            <section>
+                <h2>Lipsync et mâchoire</h2>
+                <div class="body">
+                    <div class="row">
+                        <label class="field">
+                            <span class="field-head">Sensibilité micro / audio <output id="val-lip-sensitivity">1.0</output></span>
+                            <input id="cfg-lip-sensitivity" type="range" min="0.1" max="3" step="0.1" value="1">
+                        </label>
+                        <label class="field">
+                            <span class="field-head">Vitesse / réactivité <output id="val-lip-speed">1.0</output></span>
+                            <input id="cfg-lip-speed" type="range" min="0.5" max="2" step="0.1" value="1">
+                        </label>
+                    </div>
+                    <div class="row">
+                        <label class="field">
+                            <span class="field-head">Amplitude de la mâchoire <output id="val-lip-jaw">1.0</output></span>
+                            <input id="cfg-lip-jaw" type="range" min="0.1" max="2" step="0.1" value="0.9">
+                        </label>
+                        <label class="field">
+                            <span class="field-head">Fluidité / lissage <output id="val-lip-smoothing">0.10</output></span>
+                            <input id="cfg-lip-smoothing" type="range" min="0" max="0.9" step="0.05" value="0.15">
+                        </label>
+                    </div>
+                    <label class="field">
+                        <span class="field-head">Seuil de silence <output id="val-lip-threshold">0.05</output></span>
+                        <input id="cfg-lip-threshold" type="range" min="0" max="0.3" step="0.01" value="0.03">
+                    </label>
+                    <label class="toggle">
+                        <input id="cfg-lip-teeth" type="checkbox" checked>
+                        <span>Dents visibles lors de la parole
+                            <small>Anime les maillages dentaires conjointement à la mâchoire pendant la synthèse vocale.</small>
+                        </span>
+                    </label>
+                    <div class="inline">
+                        <button id="btn-test-lipsync" type="button">Tester le lipsync</button>
+                        <button id="btn-auto-calibrate" type="button">Calibration auto</button>
+                        <button id="btn-reset-lipsync" type="button" class="ghost">Valeurs par défaut</button>
+                        <span id="calibration-status" class="status" aria-live="polite"></span>
+                    </div>
+                    <p class="note">Les réglages s'appliquent en direct sur l'avatar. Cliquez sur « Sauvegarder » pour confirmer l'enregistrement.</p>
+                </div>
+            </section>
+
+            <!-- 6. Expressions et émotions -->
+            <section>
+                <h2>Expressions et émotions</h2>
+                <div class="body">
+                    <div class="scale-grid">
+                        <label class="field">
+                            <span class="field-head">Fréquence clignement <output id="val-emo-blink-rate">4s</output></span>
+                            <input id="cfg-emo-blink-rate" type="range" min="1" max="10" step="1" value="4">
+                        </label>
+                        <label class="field">
+                            <span class="field-head">Amplitude clignement <output id="val-emo-blink">0.8</output></span>
+                            <input id="cfg-emo-blink" type="range" min="0" max="1" step="0.1" value="0.8">
+                        </label>
+                        <label class="field">
+                            <span class="field-head">Mouvements tête / cou <output id="val-emo-neck">0.08</output></span>
+                            <input id="cfg-emo-neck" type="range" min="0" max="0.3" step="0.02" value="0.08">
+                        </label>
+                        <label class="field">
+                            <span class="field-head">Ampleur respiration <output id="val-emo-breath">0.015</output></span>
+                            <input id="cfg-emo-breath" type="range" min="0" max="0.05" step="0.005" value="0.015">
+                        </label>
+                        <label class="field">
+                            <span class="field-head">Saccades du regard <output id="val-emo-gaze">0.03</output></span>
+                            <input id="cfg-emo-gaze" type="range" min="0" max="0.15" step="0.01" value="0.03">
+                        </label>
+                        <label class="field">
+                            <span class="field-head">Sourcils / colère <output id="val-emo-brow">0.10</output></span>
+                            <input id="cfg-emo-brow" type="range" min="0" max="1" step="0.05" value="0.1">
+                        </label>
+                    </div>
+                    <div class="chip-row" id="emotion-preview-buttons" aria-label="Tester une expression sur l'avatar">
+                        <button type="button" class="chip-btn active" data-preview-emotion="neutral">Neutre</button>
+                        <button type="button" class="chip-btn" data-preview-emotion="happy">Joie</button>
+                        <button type="button" class="chip-btn" data-preview-emotion="relaxed">Détendu</button>
+                        <button type="button" class="chip-btn" data-preview-emotion="surprised">Surprise</button>
+                        <button type="button" class="chip-btn" data-preview-emotion="sad">Tristesse</button>
+                        <button type="button" class="chip-btn" data-preview-emotion="angry">Colère</button>
+                    </div>
+                    <div class="inline">
+                        <button id="btn-reset-emotions" type="button" class="ghost">Réinitialiser les émotions</button>
+                        <span id="emotion-status" class="status" aria-live="polite"></span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 7. Fenêtre avatar & panneau -->
+            <section>
+                <h2>Fenêtre avatar &amp; panneau</h2>
+                <div class="body">
+                    <label class="toggle">
+                        <input id="cfg-chat-visible" type="checkbox" checked>
+                        <span>Afficher le chat de l'avatar
+                            <small>Affiche les bulles de conversation et la barre de saisie texte en bas de l'écran. Décochez pour un overlay épuré (la voix et le micro restent actifs).</small>
+                        </span>
+                    </label>
+                    <div class="inline">
+                        <button id="btn-reset-avatar-pos" type="button" class="ghost">Recentrer l'avatar</button>
+                        <button id="btn-reset-panel-pos" type="button" class="ghost">Recentrer les réglages</button>
+                        <span id="bounds-info" class="status"></span>
+                    </div>
+                    <p class="note">Glissez la moitié haute de l'avatar pour le déplacer et le coin bas-droit pour le redimensionner. Ce panneau se déplace par sa barre de titre (ou la poignée ⣿) et se redimensionne par ses bords et coins.</p>
+                </div>
+            </section>
+
+            <!-- 8. Configuration par défaut -->
+            <section>
+                <h2>Configuration par défaut</h2>
+                <div class="body">
+                    <p class="note">« Sauvegarder » enregistre toutes les modifications comme configuration locale par défaut. « Réinitialiser à l'usine » restaure les paramètres d'origine.</p>
+                    <div class="inline">
+                        <button id="btn-factory-reset" type="button" class="danger">Réinitialiser à l'usine</button>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <footer class="panel-footer">
+            <button id="cfg-save" type="button" class="primary">Sauvegarder</button>
+            <span id="save-status" class="save-state" aria-live="polite"></span>
+            <span class="spacer"></span>
+            <button id="close-footer" type="button" class="ghost">Fermer</button>
+        </footer>
+
+        <!-- Poignées de redimensionnement souris & tactile -->
+        <div class="panel-resize-edge" data-resize="e" aria-hidden="true"></div>
+        <div class="panel-resize-edge" data-resize="w" aria-hidden="true"></div>
+        <div class="panel-resize-edge" data-resize="s" aria-hidden="true"></div>
+        <div class="panel-resize-handle" data-resize="sw" aria-hidden="true"></div>
+        <div class="panel-resize-handle" data-resize="se" aria-hidden="true"></div>
+    </div>
+
+</body>
+</html>
