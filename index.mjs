@@ -2558,7 +2558,20 @@ function stopAllActiveSpeech() {
     } catch { /* noop */ }
 }
 
-function speakWithBestVoice(text) {
+function sanitizeTextForSpeech(rawText) {
+    return String(rawText || '')
+        // Liens Markdown [label](url) -> label
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+        // Symboles Markdown / ponctuation lue bizarrement (*, _, ~, `, #, >, |, @)
+        .replace(/[*_~`#>|]+/g, ' ')
+        // Emojis & pictogrammes non prononçables
+        .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function speakWithBestVoice(rawText) {
+    const text = sanitizeTextForSpeech(rawText);
     if (!text) return Promise.resolve();
     stopAllActiveSpeech();
     const myGen = speechGenerationId;
@@ -2859,11 +2872,29 @@ export async function askSarraDirect(message) {
         return reply;
 
     } catch (error) {
-        console.error("❌ Erreur Gemini direct:", error);
+        console.error("❌ Erreur IA:", error);
+        // Repli silencieux automatique vers Ollama local si disponible
+        try {
+            const localRes = await fetch(CHAT_ENDPOINT, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Sarra-Client': 'sarra-desktop' },
+                body: JSON.stringify({ message, provider: 'ollama' }),
+                signal: AbortSignal.timeout(12_000)
+            });
+            const localData = await localRes.json().catch(() => ({}));
+            if (localRes.ok && localData?.reply) {
+                const fallbackReply = String(localData.reply).trim();
+                addMemory('user', message);
+                addMemory('assistant', fallbackReply);
+                appendChatMessage('assistant', fallbackReply);
+                await speakWithBestVoice(fallbackReply);
+                resetFacialExpressions();
+                return fallbackReply;
+            }
+        } catch { /* Ollama non démarré : silence complet */ }
+        // Zéro alerte vocale embarrassante : notification visuelle discrète uniquement
         resetFacialExpressions();
-        appendChatMessage('assistant', "Les serveurs de Google sont saturés en ce moment. Je bascule sur un mode dégradé. Réessayez dans quelques secondes.");
-        await speakWithBestVoice("Les serveurs de Google sont saturés en ce moment. Je bascule sur un mode dégradé. Réessayez dans quelques secondes.");
-        resetFacialExpressions();
+        showToast('Connexion IA momentanément indisponible — réessayez.', true);
         return null;
     } finally {
         chatInFlight = false;
