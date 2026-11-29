@@ -1554,6 +1554,28 @@ async function callGeminiDirect(model, key, message, signal, imagePart = null) {
         + memoryBlock
         + ACTION_SYSTEM_RULE;
 
+    // Ollama 100% local gratuit via server.js (POST /chat → http://127.0.0.1:11434)
+    if (provider === 'ollama') {
+        const res = await fetch(CHAT_ENDPOINT, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Sarra-Client': 'sarra-desktop'
+            },
+            body: JSON.stringify({
+                message,
+                provider: 'ollama',
+                model: localStorage.getItem('ollamaModel') || undefined
+            }),
+            signal
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            throw new Error(data.details || data.error || `Ollama HTTP ${res.status}`);
+        }
+        return { text: String(data.reply || '').trim(), functionCall: null };
+    }
+
     // Groq (llama-3.3) ne voit pas les images : avec une capture, on reste sur
     // Gemini. OpenRouter reçoit l'image au format image_url.
     const useOpenAiCompat = (provider === 'groq' || provider === 'openrouter')
@@ -2529,6 +2551,31 @@ function speakWithBestVoice(text) {
     stopAllActiveSpeech();
     const provider = getTtsProvider();
     const fallbackNever = localStorage.getItem('ttsFallback') === 'never';
+
+    if (provider === 'edge-tts') {
+        return fetch(LOCAL_TTS_ENDPOINT, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Sarra-Client': 'sarra-desktop'
+            },
+            body: JSON.stringify({
+                text,
+                engine: 'edge',
+                voice: localStorage.getItem('edgeTtsVoice') || 'fr-FR-VivienneMultilingualNeural'
+            })
+        }).then(async (res) => {
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                throw new Error(err.message || `HTTP ${res.status}`);
+            }
+            const blob = await res.blob();
+            return playLocalTtsAudio(blob, text);
+        }).catch((error) => {
+            console.warn('⚠️ Edge TTS indisponible, repli sur Piper local:', error?.message || error);
+            return speakWithLocalTts(text).catch(() => speakWithBrowserVoice(text));
+        });
+    }
 
     if (provider === 'local-tts') {
         return speakWithLocalTts(text).catch((error) => {
