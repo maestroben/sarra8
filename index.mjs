@@ -221,27 +221,8 @@ try {
     console.error("❌ Erreur WebGL:", e);
 }
 
-// Import Whisper pipeline from @xenova/transformers for local STT
-let whisperPipeline = null;
-
-/**
- * Initialize the Whisper pipeline for speech-to-text.
- * Loads the model once and reuses it for subsequent transcriptions.
- */
-async function initWhisperPipeline() {
-  if (whisperPipeline) return whisperPipeline;
-  
-  try {
-    const { pipeline } = await import('@xenova/transformers');
-    whisperPipeline = pipeline('automatic-speech-recognition', 'Xenova/whisper-base');
-    console.log('✅ Whisper pipeline initialized');
-    return whisperPipeline;
-  } catch (error) {
-    console.warn('⚠️ Failed to initialize Whisper pipeline:', error);
-    whisperPipeline = null;
-    return null;
-  }
-}
+// STT local via server.js (faster-whisper, MIT) — WAV 16kHz mono PCM
+const LOCAL_STT_ENDPOINT = 'http://127.0.0.1:3000/stt';
 
 // OVERLAY APP CORRECTION: les modules ESM sont différés jusqu'au parsing complet du DOM.
 // Scène 3D
@@ -992,6 +973,8 @@ let micStream = null;
 let micSource = null;
 let micProcessor = null;
 let micGain = null;
+let sileroVad = null;           // Silero VAD (@ricky0123/vad-web, MIT) — détection voix locale
+let sileroVadStarting = false;
 
 function setMicButtonState(state) {
     micState = state;
@@ -1025,6 +1008,12 @@ function stopMicEngine() {
     micSilentAcc = 0;
     micCalibrating = false;
     micChunks = [];
+    if (sileroVad) {
+        try { sileroVad.pause(); } catch { /* noop */ }
+        try { sileroVad.destroy?.(); } catch { /* noop */ }
+        sileroVad = null;
+    }
+    sileroVadStarting = false;
     try { if (micProcessor) micProcessor.disconnect(); } catch (error) { /* déjà coupé */ }
     try { if (micStream) micStream.getTracks().forEach((t) => t.stop()); } catch (error) { /* noop */ }
     try { if (micAudioCtx) micAudioCtx.close(); } catch (error) { /* noop */ }
@@ -1035,10 +1024,103 @@ function stopMicEngine() {
     micGain = null;
 }
 
+async function startSileroVadEngine() {
+    if (sileroVad) {
+        sileroVad.start();
+        return true;
+    }
+    if (sileroVadStarting) return true;
+    sileroVadStarting = true;
+    try {
+        const vadModule = await import('@ricky0123/vad-web');
+        const MicVAD = vadModule?.MicVAD || vadModule?.default?.MicVAD;
+        if (!MicVAD) throw new Error('MicVAD introuvable dans @ricky0123/vad-web');
+        sileroVad = await MicVAD.new({
+            positiveSpeechThreshold: 0.6,
+            negativeSpeechThreshold: 0.35,
+            minSpeechFrames: 4,
+            redemptionFrames: 12,
+            onSpeechStart: () => {
+                if (micSuspended || micState === 'PROCESSING' || chatInFlight) return;
+                micHeard = true;
+                micState = 'LISTENING';
+                setMicButtonState('LISTENING');
+            },
+            onSpeechEnd: (audioFloat32) => {
+                if (micSuspended || micState === 'PROCESSING' || chatInFlight) return;
+                if (!audioFloat32 || audioFloat32.length < 3200) {
+                    micHeard = false;
+                    micState = 'IDLE';
+                    setMicButtonState('IDLE');
+                    return;
+                }
+                void micFinalizeSileroUtterance(audioFloat32);
+            },
+            onVADMisfire: () => {
+                if (micState === 'LISTENING') {
+                    micHeard = false;
+                    micState = 'IDLE';
+                    setMicButtonState('IDLE');
+                }
+            }
+        });
+        if (!micEnabled || micSuspended) {
+            sileroVad.pause();
+        } else {
+            sileroVad.start();
+            console.log('🎙️ [Sarra] Silero VAD (MIT) actif — détection voix locale 16kHz');
+        }
+        return true;
+    } catch (error) {
+        console.warn('⚠️ [Sarra] Silero VAD indisponible, repli sur VAD RMS local:', error?.message || error);
+        sileroVad = null;
+        return false;
+    } finally {
+        sileroVadStarting = false;
+    }
+}
+
+async function micFinalizeSileroUtterance(audioFloat32) {
+    if (micState === 'PROCESSING' || chatInFlight) return;
+    micState = 'PROCESSING';
+    micHeard = false;
+    try {
+        // Silero VAD fournit déjà du PCM Float32 à 16 kHz mono
+        const wav = micBuildWav([audioFloat32], 16000);
+        const transcript = await micTranscribeWav(wav);
+        if (transcript) await askSarraDirect(transcript);
+    } catch (error) {
+        console.warn('⚠️ [Sarra] Fin d’écoute Silero VAD → envoi ignoré:', error && error.message);
+    } finally {
+        micState = 'IDLE';
+        micHeard = false;
+        setMicButtonState(micEnabled ? 'IDLE' : 'MUTED');
+    }
+}
+
 function startMicEngine() {
     if (micSuspended || micState === 'PROCESSING') return;
     micEnabled = true;
     micState = 'IDLE';
+
+    // Priorité 1 : Silero VAD (MIT) 16kHz
+    if (sileroVad) {
+        try { sileroVad.start(); } catch { /* noop */ }
+        return;
+    }
+    if (!micAudioCtx && !sileroVadStarting) {
+        void startSileroVadEngine().then((ok) => {
+            if (!ok && micEnabled && !micSuspended && !micAudioCtx) {
+                startRmsMicEngine();
+            }
+        });
+        return;
+    }
+    startRmsMicEngine();
+}
+
+function startRmsMicEngine() {
+    if (micSuspended || micState === 'PROCESSING') return;
     if (micAudioCtx && micProcessor) {
         // Moteur déjà lancé : reset des compteurs VAD (reprise après une réponse).
         micListeningT0 = performance.now();
@@ -1152,6 +1234,7 @@ function startMicEngine() {
 function suspendMicForSpeech() {
     micSuspended = true;
     micState = 'PROCESSING';
+    try { if (sileroVad) sileroVad.pause(); } catch (error) { /* déjà en pause */ }
     try { if (micAudioCtx) micAudioCtx.suspend(); } catch (error) { /* déjà suspendu */ }
 }
 
@@ -1242,25 +1325,22 @@ function micToB64(u) {
 }
 
 async function micTranscribeWav(wav) {
-    // Whisper: audio already in proper WAV format (16kHz, mono, 16-bit PCM), skip micToB64
-    const pipe = await initWhisperPipeline();
+    // Envoi audio WAV 16kHz mono PCM → server.js (POST /stt → faster-whisper + cache SHA-256)
+    const response = await fetch(LOCAL_STT_ENDPOINT, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            contents: [{ parts: [
-                { inlineData: { mimeType: 'audio/wav', data: data } },
-                { text: "Transcris exactement la parole en français. Renvoie uniquement la transcription, sans commentaire. Si rien n'est audible, renvoie une chaîne vide." }
-            ] }],
-            generationConfig: { temperature: 0, maxOutputTokens: 200 }
-        })
+        headers: {
+            'Content-Type': 'audio/wav',
+            'X-Sarra-Client': 'sarra-desktop'
+        },
+        body: wav
     });
-    const result = await pipe(wav, { language: 'fr' });
-    // Whisper: no need for parsed JSON, result is direct
-    // Whisper: direct text result, no JSON parsing needed
-    // Whisper: no HTTP error handling needed
-    // Whisper: no parts extraction needed, transcript from result.text
-    const transcript = String(result?.text || '').trim();
-    console.log('[Sarra] Transcrit (Whisper local) :', transcript);
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || payload.ok === false) {
+        throw new Error(payload.message || payload.error || `HTTP ${response.status} sur /stt`);
+    }
+    const transcript = String(payload.text || '').trim();
+    const cacheState = response.headers.get('X-Sarra-STT-Cache') || (payload.cached ? 'HIT' : 'MISS');
+    console.log(`[Sarra] Transcrit (faster-whisper local, cache=${cacheState}) :`, transcript);
     return transcript;
 }
 
@@ -1533,7 +1613,8 @@ async function callGeminiDirect(model, key, message, signal, imagePart = null) {
     }
     const response = await fetch(url, {
         method: 'POST',
-        // Whisper: old Gemini STT removed
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
             contents: [{ role: 'user', parts }],
             systemInstruction: { parts: [{ text: directives + screenInstruction }] },
             tools: SARRA_ACTION_TOOLS,
