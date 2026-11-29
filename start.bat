@@ -7,7 +7,7 @@ echo.
 echo ============================================================
 echo   Sarra-Final - Assistant Audio Local (Jarvis Mark)
 echo   Silero VAD + faster-whisper (STT) + Piper (TTS)
-echo   Chat: Ollama (local) ou Gemini API | Cache disque SHA-256
+echo   Chat: Ollama (local) ou Gemini API - Cache disque SHA-256
 echo ============================================================
 echo.
 
