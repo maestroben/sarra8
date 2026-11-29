@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <!-- SÉCURITÉ: CSP stricte — aucun script distant, pas d'objets/frames, connexions limitées au local. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file: data:; script-src 'self' file:; style-src 'self' 'unsafe-inline' file:; img-src 'self' data: blob: file:; font-src 'self' data:; connect-src 'self' blob: data: https://generativelanguage.googleapis.com https://api.elevenlabs.io https://api.groq.com https://openrouter.ai http://localhost:3000 http://127.0.0.1:3000 http://localhost:5173 http://127.0.0.1:5173 ws://localhost:5173 ws://127.0.0.1:5173; media-src 'self' blob: https://api.elevenlabs.io; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file: data:; script-src 'self' file: 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' file:; img-src 'self' data: blob: file:; font-src 'self' data:; connect-src 'self' blob: data: https://cdn.jsdelivr.net https://generativelanguage.googleapis.com https://api.elevenlabs.io https://api.groq.com https://openrouter.ai http://localhost:3000 http://127.0.0.1:3000 http://localhost:5173 http://127.0.0.1:5173 ws://localhost:5173 ws://127.0.0.1:5173; media-src 'self' blob: https://api.elevenlabs.io; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'">
     <title>Sarra-Final Avatar</title>
     <style>
         /* OVERLAY APP CORRECTION: Click-through via CSS uniquement. */
@@ -974,43 +974,43 @@
                     <div class="row">
                         <label class="field">Moteur de raisonnement
                             <select id="cfg-reasoning-provider">
-                                <option value="gemini">Gemini · Flash-Lite (par défaut)</option>
-                                <option value="groq">Groq · Llama 3.3 70B</option>
-                                <option value="openrouter">OpenRouter · Modèles gratuits</option>
+                                <option value="ollama">Ollama · 100% local gratuit (llama3.2 / mistral)</option>
+                                <option value="groq">Groq · Llama 3.3 70B (gratuit ultra-rapide)</option>
+                                <option value="openrouter">OpenRouter · Modèles gratuits (:free)</option>
+                                <option value="gemini">Gemini · Flash-Lite</option>
                             </select>
                         </label>
-                        <label class="field">Modèle Gemini prioritaire
+                        <label class="field">Modèle IA (optionnel)
                             <select id="cfg-reasoning-model">
-                                <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (recommandé)</option>
-                                <option value="gemini-flash-lite-latest">Gemini Flash-Lite Latest</option>
                                 <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash-Lite</option>
+                                <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite</option>
+                                <option value="gemini-flash-lite-latest">Gemini Flash-Lite Latest</option>
                             </select>
                         </label>
                     </div>
                     <div class="row">
                         <label class="field">Synthèse vocale (Voix)
                             <select id="cfg-tts-provider">
-                                <option value="local-tts">TTS Local Hors-ligne · Supertonic 3 (par défaut)</option>
+                                <option value="edge-tts">Edge TTS · Voix neurale HD gratuite (Vivienne, sans clé)</option>
+                                <option value="local-tts">Piper TTS · 100% local hors-ligne (par défaut)</option>
                                 <option value="gemini-tts">Gemini TTS · voix neurale HD</option>
                                 <option value="elevenlabs">ElevenLabs · voix ultra-réaliste</option>
                                 <option value="browser">Navigateur / Système · Web Speech</option>
                             </select>
                         </label>
-                        <label class="field">Voix Gemini TTS
+                        <label class="field">Voix (Edge TTS / Gemini)
                             <select id="cfg-gemini-tts-voice">
-                                <option value="Kore">Kore (Féminine douce · défaut)</option>
-                                <option value="Aoede">Aoede (Féminine expressive)</option>
-                                <option value="Leda">Leda (Féminine posée)</option>
-                                <option value="Zephyr">Zephyr (Claire & dynamique)</option>
-                                <option value="Puck">Puck (Vif)</option>
-                                <option value="Charon">Charon (Grave)</option>
-                                <option value="Fenrir">Fenrir (Profonde)</option>
-                                <option value="Orus">Orus (Posée)</option>
+                                <option value="fr-FR-VivienneMultilingualNeural">Vivienne (Edge HD · Féminine naturelle)</option>
+                                <option value="fr-FR-DeniseNeural">Denise (Edge HD · Féminine claire)</option>
+                                <option value="fr-FR-HenriNeural">Henri (Edge HD · Masculine posée)</option>
+                                <option value="Kore">Kore (Gemini · Féminine douce)</option>
+                                <option value="Aoede">Aoede (Gemini · Féminine expressive)</option>
+                                <option value="Zephyr">Zephyr (Gemini · Claire & dynamique)</option>
                             </select>
                         </label>
                     </div>
                     <label class="field">
-                        <span>Clé API Gemini <span id="key-badge-gemini" class="key-badge">non configurée</span></span>
+                        <span>Clé API Gemini (optionnelle — uniquement si Gemini choisi) <span id="key-badge-gemini" class="key-badge">non configurée</span></span>
                         <div class="input-secret">
                             <input id="cfg-gemini-key" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…">
                             <button type="button" class="btn-eye" data-toggle-secret="cfg-gemini-key" title="Afficher/masquer la clé">👁️</button>

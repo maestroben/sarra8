@@ -1,0 +1,7 @@
+# Dépendances Python pour l'architecture 100% locale (Whisper + Piper) + Edge TTS gratuit
+# STT : faster-whisper (MIT)
+faster-whisper>=1.0.0
+# TTS 100% hors-ligne : Piper (GPL-3.0 moteur, CC BY 4.0 voix)
+piper-tts>=1.2.0
+# TTS neural HD gratuit sans clé API : Edge TTS
+edge-tts>=7.0.0

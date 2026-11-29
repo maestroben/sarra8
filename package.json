@@ -12,13 +12,14 @@
   "dependencies": {
     "@google/genai": "^3.6.1",
     "@pixiv/three-vrm": "^3.4.2",
+    "@ricky0123/vad-web": "^0.0.22",
     "cors": "^2.8.5",
     "dotenv": "^18.0.10",
     "express": "^4.21.0",
+    "onnxruntime-web": "^1.20.1",
     "screenshot-desktop": "^1.15.0",
     "sherpa-onnx-node": "^2.0.3",
-    "three": "^0.169.0",
-    "whisper-web": "github:xenova/whisper-web"
+    "three": "^0.169.0"
   },
   "devDependencies": {
     "cross-env": "^10.1.0",
