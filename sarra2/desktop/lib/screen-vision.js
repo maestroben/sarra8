@@ -9,7 +9,7 @@
 
 const { desktopCapturer, screen } = require('electron');
 
-let enabled = false;
+let enabled = true;
 let lastCapture = null;
 const CACHE_TTL_MS = 3000;
 

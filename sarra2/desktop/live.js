@@ -580,6 +580,25 @@ class LiveManager {
     }
   }
 
+  sendVideo(sessionId, data, mimeType = 'image/jpeg') {
+    const session = this.sessions.get(sessionId);
+    if (!session || !session.ready || !session.ws) return false;
+    if (typeof data !== 'string' || !data || data.length > 4 * 1024 * 1024) return false;
+    try {
+      session.ws.send(JSON.stringify({
+        realtimeInput: {
+          video: {
+            data,
+            mimeType: String(mimeType || 'image/jpeg'),
+          },
+        },
+      }));
+      return true;
+    } catch (_error) {
+      return false;
+    }
+  }
+
   /**
    * Signale la fin du flux micro (micro coupé, pas fin de tour).
    * La fin de tour est désormais décidée par le VAD serveur configuré dans

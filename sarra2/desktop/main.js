@@ -1023,6 +1023,10 @@ function registerIpc() {
         }
         if (liveEvent.type === 'turn-complete') commitLiveTurn(liveEvent.sessionId, session);
         if (liveEvent.type === 'closed') {
+          if (session.screenTimer) {
+            clearInterval(session.screenTimer);
+            session.screenTimer = null;
+          }
           commitLiveTurn(liveEvent.sessionId, session, true);
           liveSessions.delete(liveEvent.sessionId);
         }
@@ -1032,6 +1036,19 @@ function registerIpc() {
     if (result && result.ok) {
       liveSessions.set(result.sessionId, turnBuffer);
       console.log(`[live] session ${result.sessionId} (${result.model}/${result.voice})`);
+
+      // Flux vidéo écran temps réel vers Gemini Live (1 frame JPEG toutes les 3 s si activé)
+      const pushScreenFrame = async () => {
+        if (!screenVision.isEnabled() || !liveSessions.has(result.sessionId)) return;
+        try {
+          const cap = await screenVision.capturePrimaryScreen({ maxWidth: 1024, quality: 65, force: true });
+          if (cap.ok && cap.image) {
+            liveManager.sendVideo(result.sessionId, cap.image, cap.mimeType);
+          }
+        } catch (_err) { /* tolérant aux pannes : n'interrompt jamais l'audio Live */ }
+      };
+      void pushScreenFrame();
+      turnBuffer.screenTimer = setInterval(pushScreenFrame, 3000);
     }
     return result;
   });
