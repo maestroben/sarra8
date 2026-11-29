@@ -1088,7 +1088,8 @@ async function micFinalizeSileroUtterance(audioFloat32) {
         // Silero VAD fournit déjà du PCM Float32 à 16 kHz mono
         const wav = micBuildWav([audioFloat32], 16000);
         const transcript = await micTranscribeWav(wav);
-        if (transcript) await askSarraDirect(transcript);
+        const meaningful = transcript.replace(/[^a-zA-ZÀ-ÿ0-9]/g, '');
+        if (meaningful.length >= 3) await askSarraDirect(transcript);
     } catch (error) {
         console.warn('⚠️ [Sarra] Fin d’écoute Silero VAD → envoi ignoré:', error && error.message);
     } finally {
