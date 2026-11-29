@@ -1,0 +1,32 @@
+{
+  "elevenlabs": {
+    "iv": "trcqza0iGWS4f0rf",
+    "tag": "NPhTrC8axyjecKZ90drfdA==",
+    "data": "DCG2ze5KO3p2fjkLkuuJNr2yk4TGDn3bZCG9LfNb87NaR4uH1R0e4PXm2WJrbWJQgPYA"
+  },
+  "cartesia": {
+    "iv": "HTTLhGQz3VEJE+yC",
+    "tag": "++U30i2F4SzxQo4xSOPoNA==",
+    "data": "sRmsqXa+wRqW/IVqmeBDNOo6gIF9mmdMEJ/1tFuAFFViftNR"
+  },
+  "fish-audio": {
+    "iv": "B8ybmkozTqSbsDrL",
+    "tag": "3MeUKDlEvfHZdw+uuwAvNw==",
+    "data": "Pdb7lKx/VKybLlFVxbtUJTEBExiQImxcQ/ggv4/wa18yuxuD/BZf6szg2Ggj5cJLtO+Q"
+  },
+  "sarvam": {
+    "iv": "mGfAhJrPQEkGD9L2",
+    "tag": "kuyvk4DezK/brO1P1KmBPw==",
+    "data": "s0ok9OB2xZOvCJBelItF4t+o/GuDyfeTy2PxabLjD6oZHZPZ"
+  },
+  "murf": {
+    "iv": "MIAPSKoUX1HhVL3Y",
+    "tag": "jOdjeJGLgPyDhJXtqeQ7hA==",
+    "data": "E74tjZMQ54UoZlCMWUO6bo2zIKL/+auYH1uOnZJh4b/bcFIAN/KvAg=="
+  },
+  "hume": {
+    "iv": "FV4cWNeczC8HJcJ2",
+    "tag": "szj3UubSjOf/lzUsvvu9/w==",
+    "data": "bBrq23FfIOc2UC5laz8MZepHjYtA9s5bM1yWXq60Mqbxm+RNhNKE7Ws8RD2PJ+EY"
+  }
+}
