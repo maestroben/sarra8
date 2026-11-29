@@ -36,10 +36,31 @@ def synthesize_via_python(model: str, output: str, text: str, speaker: int | Non
 
     voice = PiperVoice.load(model)
     with wave.open(output, "wb") as wav_file:
+        if hasattr(voice, "synthesize_wav"):
+            try:
+                from piper.config import SynthesisConfig
+                syn_cfg = SynthesisConfig(
+                    speaker_id=speaker if (speaker is not None and speaker >= 0) else None,
+                    length_scale=length_scale,
+                )
+                voice.synthesize_wav(text, wav_file, syn_config=syn_cfg)
+                return
+            except Exception:
+                voice.synthesize_wav(text, wav_file)
+                return
+
+        wav_file.setnchannels(1)
+        wav_file.setsampwidth(2)
+        wav_file.setframerate(getattr(voice.config, "sample_rate", 22050))
         kwargs = {"length_scale": length_scale}
         if speaker is not None and speaker >= 0:
             kwargs["speaker_id"] = speaker
-        voice.synthesize(text, wav_file, **kwargs)
+        result = voice.synthesize(text, wav_file, **kwargs)
+        if result is not None:
+            for chunk in result:
+                audio_bytes = getattr(chunk, "audio_int16_bytes", None)
+                if audio_bytes:
+                    wav_file.writeframes(audio_bytes)
 
 
 def main() -> int:
