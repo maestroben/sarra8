@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <!-- SÉCURITÉ: CSP stricte — aucun script distant, pas d'objets/frames, connexions limitées au local. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file: data:; script-src 'self' file:; style-src 'self' 'unsafe-inline' file:; img-src 'self' data: blob: file:; font-src 'self' data:; connect-src 'self' blob: data: https://generativelanguage.googleapis.com https://api.elevenlabs.io https://api.groq.com https://openrouter.ai http://localhost:3000 http://127.0.0.1:3000 http://localhost:5173 http://127.0.0.1:5173 ws://localhost:5173 ws://127.0.0.1:5173; media-src 'self' blob: https://api.elevenlabs.io; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file: data:; script-src 'self' file: 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' file:; img-src 'self' data: blob: file:; font-src 'self' data:; connect-src 'self' blob: data: https://cdn.jsdelivr.net https://generativelanguage.googleapis.com https://api.elevenlabs.io https://api.groq.com https://openrouter.ai http://localhost:3000 http://127.0.0.1:3000 http://localhost:5173 http://127.0.0.1:5173 ws://localhost:5173 ws://127.0.0.1:5173; media-src 'self' blob: https://api.elevenlabs.io; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'">
     <title>Sarra-Final Avatar</title>
     <style>
         /* OVERLAY APP CORRECTION: Click-through via CSS uniquement. */
