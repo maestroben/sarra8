@@ -37,13 +37,41 @@ def main() -> int:
 
     t0 = time.perf_counter()
     try:
+        import wave
+        import numpy as np
+
+        with wave.open(args.wav_path, "rb") as wf:
+            n_channels = wf.getnchannels()
+            sampwidth = wf.getsampwidth()
+            framerate = wf.getframerate()
+            raw = wf.readframes(wf.getnframes())
+
+        if sampwidth == 2:
+            audio = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+        elif sampwidth == 4:
+            audio = np.frombuffer(raw, dtype=np.int32).astype(np.float32) / 2147483648.0
+        else:
+            audio = np.frombuffer(raw, dtype=np.uint8).astype(np.float32) / 128.0 - 1.0
+
+        if n_channels > 1:
+            audio = audio.reshape(-1, n_channels).mean(axis=1)
+
+        # Resample to 16kHz if needed
+        if framerate != 16000 and len(audio) > 0:
+            new_len = int(round(len(audio) * 16000 / framerate))
+            audio = np.interp(
+                np.linspace(0, len(audio) - 1, new_len),
+                np.arange(len(audio)),
+                audio,
+            ).astype(np.float32)
+
         model = WhisperModel(args.model, device=args.device, compute_type=args.compute_type)
         lang = None if not args.language or args.language == "auto" else args.language
         segments, info = model.transcribe(
-            args.wav_path,
+            audio,
             language=lang,
             beam_size=5,
-            vad_filter=True,
+            vad_filter=False,
         )
         text = " ".join(seg.text.strip() for seg in segments if seg.text and seg.text.strip()).strip()
         elapsed_ms = round((time.perf_counter() - t0) * 1000)

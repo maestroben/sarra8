@@ -1009,7 +1009,7 @@ async function handleTtsRequest(req, res) {
                     return wavBuf;
                 })();
                 ttsInFlight.set(cacheKey, pending);
-                pending.finally(() => ttsInFlight.delete(cacheKey));
+                pending.then(() => ttsInFlight.delete(cacheKey), () => ttsInFlight.delete(cacheKey));
             }
 
             const wavBuf = await pending;
@@ -1105,7 +1105,7 @@ async function handleTtsRequest(req, res) {
                 return wavBuf;
             })();
             ttsInFlight.set(cacheKey, pending);
-            pending.finally(() => ttsInFlight.delete(cacheKey));
+            pending.then(() => ttsInFlight.delete(cacheKey), () => ttsInFlight.delete(cacheKey));
         }
 
         const wavBuf = await pending;
