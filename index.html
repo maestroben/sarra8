@@ -980,9 +980,9 @@
                                 <option value="gemini">Gemini · Flash-Lite</option>
                             </select>
                         </label>
-                        <label class="field">Modèle Gemini prioritaire
+                        <label class="field">Modèle IA (optionnel)
                             <select id="cfg-reasoning-model">
-                                <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash-Lite (recommandé)</option>
+                                <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash-Lite</option>
                                 <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite</option>
                                 <option value="gemini-flash-lite-latest">Gemini Flash-Lite Latest</option>
                             </select>
@@ -998,21 +998,19 @@
                                 <option value="browser">Navigateur / Système · Web Speech</option>
                             </select>
                         </label>
-                        <label class="field">Voix Gemini TTS
+                        <label class="field">Voix (Edge TTS / Gemini)
                             <select id="cfg-gemini-tts-voice">
-                                <option value="Kore">Kore (Féminine douce · défaut)</option>
-                                <option value="Aoede">Aoede (Féminine expressive)</option>
-                                <option value="Leda">Leda (Féminine posée)</option>
-                                <option value="Zephyr">Zephyr (Claire & dynamique)</option>
-                                <option value="Puck">Puck (Vif)</option>
-                                <option value="Charon">Charon (Grave)</option>
-                                <option value="Fenrir">Fenrir (Profonde)</option>
-                                <option value="Orus">Orus (Posée)</option>
+                                <option value="fr-FR-VivienneMultilingualNeural">Vivienne (Edge HD · Féminine naturelle)</option>
+                                <option value="fr-FR-DeniseNeural">Denise (Edge HD · Féminine claire)</option>
+                                <option value="fr-FR-HenriNeural">Henri (Edge HD · Masculine posée)</option>
+                                <option value="Kore">Kore (Gemini · Féminine douce)</option>
+                                <option value="Aoede">Aoede (Gemini · Féminine expressive)</option>
+                                <option value="Zephyr">Zephyr (Gemini · Claire & dynamique)</option>
                             </select>
                         </label>
                     </div>
                     <label class="field">
-                        <span>Clé API Gemini <span id="key-badge-gemini" class="key-badge">non configurée</span></span>
+                        <span>Clé API Gemini (optionnelle — uniquement si Gemini choisi) <span id="key-badge-gemini" class="key-badge">non configurée</span></span>
                         <div class="input-secret">
                             <input id="cfg-gemini-key" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…">
                             <button type="button" class="btn-eye" data-toggle-secret="cfg-gemini-key" title="Afficher/masquer la clé">👁️</button>

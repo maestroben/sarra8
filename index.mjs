@@ -2748,8 +2748,11 @@ export async function askSarraDirect(message) {
     suspendMicForSpeech();
 
     try {
+        const activeProvider = document.getElementById('cfg-reasoning-provider')?.value
+            || localStorage.getItem('reasoningProvider')
+            || 'ollama';
         const key = resolveDemoApiKey();
-        if (!key) throw new Error("Clé API manquante");
+        if (activeProvider === 'gemini' && !key) throw new Error("Clé API Gemini manquante");
 
         // Vision écran : capture à CHAQUE message.
         let imagePart = null;
