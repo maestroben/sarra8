@@ -2534,8 +2534,10 @@ async function speakWithLocalTts(text, options = {}) {
 }
 
 let activeTtsAudioEl = null;
+let speechGenerationId = 0;
 
 function stopAllActiveSpeech() {
+    speechGenerationId += 1;
     try {
         if (typeof activeLocalAudioStop === 'function') {
             activeLocalAudioStop('stopAllActiveSpeech');
@@ -2544,7 +2546,7 @@ function stopAllActiveSpeech() {
     try {
         if (activeTtsAudioEl) {
             activeTtsAudioEl.pause();
-            activeTtsAudioEl.currentTime = 0;
+            activeTtsAudioEl.src = '';
             activeTtsAudioEl = null;
         }
     } catch { /* noop */ }
@@ -2558,10 +2560,15 @@ function stopAllActiveSpeech() {
 function speakWithBestVoice(text) {
     if (!text) return Promise.resolve();
     stopAllActiveSpeech();
+    const myGen = speechGenerationId;
     const provider = getTtsProvider();
     const fallbackNever = localStorage.getItem('ttsFallback') === 'never';
 
     if (provider === 'edge-tts') {
+        const selectedVoice = document.getElementById('cfg-gemini-tts-voice')?.value
+            || localStorage.getItem('edgeTtsVoice')
+            || 'fr-FR-VivienneMultilingualNeural';
+        const voice = selectedVoice.includes('Neural') ? selectedVoice : 'fr-FR-VivienneMultilingualNeural';
         return fetch(LOCAL_TTS_ENDPOINT, {
             method: 'POST',
             headers: {
@@ -2571,18 +2578,25 @@ function speakWithBestVoice(text) {
             body: JSON.stringify({
                 text,
                 engine: 'edge',
-                voice: localStorage.getItem('edgeTtsVoice') || 'fr-FR-VivienneMultilingualNeural'
+                voice,
+                speed: 1.04
             })
         }).then(async (res) => {
+            if (myGen !== speechGenerationId) return undefined;
             if (!res.ok) {
                 const err = await res.json().catch(() => ({}));
                 throw new Error(err.message || `HTTP ${res.status}`);
             }
             const blob = await res.blob();
+            if (myGen !== speechGenerationId) return undefined;
             return playLocalTtsAudio(blob, text);
         }).catch((error) => {
+            if (myGen !== speechGenerationId) return undefined;
             console.warn('⚠️ Edge TTS indisponible, repli sur Piper local:', error?.message || error);
-            return speakWithLocalTts(text).catch(() => speakWithBrowserVoice(text));
+            return speakWithLocalTts(text).catch(() => {
+                if (myGen !== speechGenerationId) return undefined;
+                return speakWithBrowserVoice(text);
+            });
         });
     }
 

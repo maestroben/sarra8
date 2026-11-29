@@ -32,26 +32,21 @@ app.use(cors({
     maxAge: 600
 }));
 app.use(express.json({ limit: '64kb' }));
-app.use(
-    ['/stt', '/api/stt'],
-    express.raw({ type: ['audio/wav', 'audio/x-wav', 'application/octet-stream'], limit: '15mb' })
-);
 
 // SÉCURITÉ: marqueur client obligatoire. Un site web tiers ne peut pas
 // appeler localhost:3000 sans déclencher un preflight, qui sera refusé.
-const requireSarraClient = (req, res, next) => {
+app.use('/api', (req, res, next) => {
     if (req.get('X-Sarra-Client') !== 'sarra-desktop') {
         return res.status(403).json({ error: 'Client non autorisé', code: 'FORBIDDEN' });
     }
     next();
-};
-app.use(['/api', '/stt', '/tts', '/chat'], requireSarraClient);
+});
 
 // SÉCURITÉ: limiteur léger (30 appels/min) contre l'abus de coût Gemini.
 const RATE_WINDOW_MS = 60_000;
 const RATE_MAX = 30;
 const chatHits = [];
-app.use(['/chat', '/api/chat'], (req, res, next) => {
+app.use('/api/chat', (req, res, next) => {
     const now = Date.now();
     while (chatHits.length && now - chatHits[0] > RATE_WINDOW_MS) chatHits.shift();
     if (chatHits.length >= RATE_MAX) {
@@ -139,9 +134,9 @@ function normalizeActionTarget(body = {}) {
 // et chargée depuis dist/ via file:// en production (main.js).
 app.get('/', (req, res) => {
   res.json({
-    status: 'Sarra Backend API active (100% local Whisper + Piper + Ollama/Gemini)',
-    version: '2.0.0',
-    endpoints: ['/stt', '/tts', '/chat', '/api/stt', '/api/tts', '/api/chat', '/api/health', '/api/test-key', '/api/screenshot', '/api/action']
+    status: 'Sarra Backend API active',
+    version: '1.0.0',
+    endpoints: ['/api/chat', '/api/health', '/api/test-key', '/api/screenshot', '/api/action', '/api/tts']
   });
 });
 
@@ -200,105 +195,17 @@ const SYSTEM_INSTRUCTION = `Tu es Sarra, l'assistante personnelle et stratégiqu
 
 let lastScreenAnalysis = { time: 0, context: "Écran inactif." };
 
-// ============================================================================
-// CHAT: Ollama (MIT, 100% local), Groq (gratuit), OpenRouter (gratuit) ou Gemini
-// ============================================================================
-const CHAT_PROVIDER = (process.env.CHAT_PROVIDER || 'auto').trim().toLowerCase(); // 'ollama' | 'groq' | 'openrouter' | 'gemini' | 'auto'
-const OLLAMA_URL = (process.env.OLLAMA_URL || 'http://127.0.0.1:11434').replace(/\/+$/, '');
-const OLLAMA_MODEL = process.env.OLLAMA_MODEL || 'llama3.2';
-const GROQ_API_KEY = process.env.GROQ_API_KEY || '';
-const GROQ_MODEL = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
-const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY || '';
-const OPENROUTER_MODEL = process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free';
-
-async function generateWithOpenAICompatible({ url, apiKey, model, userPrompt, providerName, extraHeaders = {} }) {
-    const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${apiKey}`,
-            ...extraHeaders
-        },
-        body: JSON.stringify({
-            model,
-            temperature: 0.7,
-            max_tokens: 200,
-            messages: [
-                { role: 'system', content: SYSTEM_INSTRUCTION },
-                { role: 'user', content: userPrompt }
-            ]
-        }),
-        signal: AbortSignal.timeout(20_000)
-    });
-    if (!response.ok) {
-        const errText = await response.text().catch(() => '');
-        throw new Error(`${providerName} HTTP ${response.status}: ${errText.slice(0, 200)}`);
-    }
-    const data = await response.json();
-    const reply = String(data?.choices?.[0]?.message?.content || '').trim();
-    if (!reply) throw new Error(`${providerName} a renvoyé une réponse vide.`);
-    return { reply, model, provider: providerName };
-}
-
-async function generateWithOllama(userPrompt, requestedModel) {
-    const model = requestedModel && !ALLOWED_MODELS.includes(requestedModel)
-        ? requestedModel
-        : OLLAMA_MODEL;
-    const response = await fetch(`${OLLAMA_URL}/api/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            model,
-            stream: false,
-            messages: [
-                { role: 'system', content: SYSTEM_INSTRUCTION },
-                { role: 'user', content: userPrompt }
-            ]
-        }),
-        signal: AbortSignal.timeout(30_000)
-    });
-    if (!response.ok) {
-        const errText = await response.text().catch(() => '');
-        throw new Error(`Ollama HTTP ${response.status}: ${errText.slice(0, 200)}`);
-    }
-    const data = await response.json();
-    const reply = String(data?.message?.content || data?.response || '').trim();
-    if (!reply) throw new Error('Ollama a renvoyé une réponse vide.');
-    return { reply, model, provider: 'ollama' };
-}
-
 // Healthcheck léger : permet au frontend d'afficher "Connecté / Déconnecté"
 // sans attendre le timeout de 90 s d'un appel Gemini.
 app.get('/api/health', (req, res) => {
     res.json({
         ok: true,
-        chat: {
-            provider: CHAT_PROVIDER,
-            ollamaUrl: OLLAMA_URL,
-            ollamaModel: OLLAMA_MODEL,
-            geminiConfigured: Boolean(ai),
-            geminiModel: GEMINI_MODEL
-        },
-        model: CHAT_PROVIDER === 'ollama' ? OLLAMA_MODEL : GEMINI_MODEL,
+        model: GEMINI_MODEL,
         uptime: Math.round(process.uptime()),
-        stt: {
-            engine: 'faster-whisper',
-            model: LOCAL_STT_MODEL,
-            language: LOCAL_STT_LANGUAGE,
-            pythonBin: PYTHON_BIN,
-            scriptReady: existsSync(STT_WHISPER_SCRIPT),
-            cacheDir: LOCAL_STT_CACHE_DIR
-        },
         tts: {
-            preferredEngine: PREFERRED_TTS_ENGINE,
-            piper: {
-                ready: existsSync(PIPER_MODEL_PATH),
-                modelPath: PIPER_MODEL_PATH,
-                scriptReady: existsSync(TTS_PIPER_SCRIPT)
-            },
-            ready: existsSync(PIPER_MODEL_PATH) || localTtsState.ready,
+            ready: localTtsState.ready,
             warmingUp: localTtsState.warmingUp,
-            engine: existsSync(PIPER_MODEL_PATH) && PREFERRED_TTS_ENGINE !== 'supertonic' ? 'piper' : localTtsState.engine,
+            engine: localTtsState.engine,
             engineVersion: localTtsState.engineVersion,
             sampleRate: localTtsState.sampleRate,
             voices: Object.keys(SUPERTONIC3_VOICES),
@@ -314,11 +221,13 @@ app.get('/api/health', (req, res) => {
     });
 });
 
-async function handleChatRequest(req, res) {
+app.post('/api/chat', async (req, res) => {
     console.log('📥 Requête reçue:', req.body);
     try {
-        const { message, triggerScreenCheck, model, provider } = req.body || {};
-        const selectedProvider = String(provider || CHAT_PROVIDER || 'auto').trim().toLowerCase();
+        if (!ai) {
+            return res.status(503).json({ error: 'Service IA non configuré (capture seule)', code: 'AI_DISABLED' });
+        }
+        const { message, triggerScreenCheck, model } = req.body || {};
         const chatModel = resolveModel(model || process.env.DEFAULT_MODEL);
 
         // SÉCURITÉ: validation d'entrée (taille, type) — pas de journalisation du contenu.
@@ -330,11 +239,13 @@ async function handleChatRequest(req, res) {
         }
         const safeMessage = message.trim().slice(0, 2000);
         const wantsScreenCapture = triggerScreenCheck === true;
-        console.log(`📥 ${req.path}: ${safeMessage.length} caractères, provider=${selectedProvider}, écran=${wantsScreenCapture}`);
+        console.log(`📥 /api/chat: ${safeMessage.length} caractères, écran=${wantsScreenCapture}`);
 
-        // 👁️ Yeux : analyse ASYNCHRONE (si Gemini est disponible).
+        // 👁️ Yeux : analyse ASYNCHRONE (la Vision peut prendre 20 s+).
+        // La réponse parlée utilise le dernier contexte connu et n'attend pas la capture,
+        // ce qui évite le faux message "Je n'arrive pas à me connecter" au bout de 8 s.
         const screenContext = lastScreenAnalysis.context;
-        if (ai && wantsScreenCapture && (Date.now() - lastScreenAnalysis.time > 10000)) {
+        if (wantsScreenCapture && (Date.now() - lastScreenAnalysis.time > 10000)) {
             lastScreenAnalysis.time = Date.now(); // throttle immédiat
             setImmediate(async () => {
                 try {
@@ -355,73 +266,16 @@ async function handleChatRequest(req, res) {
             });
         }
 
-        const userPrompt = `Contexte écran : "${screenContext}". Ghofrane dit : "${safeMessage}".`;
-
-        // 1) Ollama local (prioritaire si provider === 'ollama' ou 'auto')
-        if (selectedProvider === 'ollama' || selectedProvider === 'auto') {
-            try {
-                const ollamaRes = await generateWithOllama(userPrompt, model);
-                return res.json({
-                    reply: ollamaRes.reply,
-                    screenContext,
-                    provider: 'ollama',
-                    model: ollamaRes.model
-                });
-            } catch (ollamaErr) {
-                if (selectedProvider === 'ollama' || !ai) {
-                    return res.status(503).json({
-                        error: 'Ollama local indisponible',
-                        details: ollamaErr.message,
-                        code: 'OLLAMA_UNAVAILABLE'
-                    });
-                }
-                console.warn(`⚠️ Ollama indisponible (${ollamaErr.message}), bascule sur Gemini...`);
-            }
-        }
-
-        // 2) Groq (tier gratuit ultra-rapide, Llama 3.3 70B)
-        if (selectedProvider === 'groq' || (selectedProvider === 'auto' && GROQ_API_KEY && !ai)) {
-            const groqKey = req.body?.apiKey || GROQ_API_KEY;
-            if (!groqKey) {
-                return res.status(503).json({ error: 'GROQ_API_KEY absente', code: 'GROQ_DISABLED' });
-            }
-            const groqRes = await generateWithOpenAICompatible({
-                url: 'https://api.groq.com/openai/v1/chat/completions',
-                apiKey: groqKey,
-                model: (model && !ALLOWED_MODELS.includes(model)) ? model : GROQ_MODEL,
-                userPrompt,
-                providerName: 'groq'
-            });
-            return res.json({ reply: groqRes.reply, screenContext, provider: 'groq', model: groqRes.model });
-        }
-
-        // 3) OpenRouter (modèles :free gratuits)
-        if (selectedProvider === 'openrouter' || (selectedProvider === 'auto' && OPENROUTER_API_KEY && !ai)) {
-            const orKey = req.body?.apiKey || OPENROUTER_API_KEY;
-            if (!orKey) {
-                return res.status(503).json({ error: 'OPENROUTER_API_KEY absente', code: 'OPENROUTER_DISABLED' });
-            }
-            const orRes = await generateWithOpenAICompatible({
-                url: 'https://openrouter.ai/api/v1/chat/completions',
-                apiKey: orKey,
-                model: (model && !ALLOWED_MODELS.includes(model)) ? model : OPENROUTER_MODEL,
-                userPrompt,
-                providerName: 'openrouter',
-                extraHeaders: { 'HTTP-Referer': 'http://localhost:3000', 'X-Title': 'Sarra-Final' }
-            });
-            return res.json({ reply: orRes.reply, screenContext, provider: 'openrouter', model: orRes.model });
-        }
-
-        // 4) Gemini API (si provider === 'gemini' ou fallback depuis 'auto')
-        if (!ai) {
-            return res.status(503).json({ error: 'Service IA non configuré (Ollama hors-ligne et GEMINI_API_KEY absente)', code: 'AI_DISABLED' });
-        }
-        const { result, model: usedModel } = await generateWithFallback(ai, chatModel, {
-            contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+        // 🧠 Raisonnement + réponse parlée
+        const { result } = await generateWithFallback(ai, chatModel, {
+            // Le modèle sélectionné dans le panneau est respecté, avec cascade 503/429.
+            contents: [{ role: "user", parts: [
+                { text: `Contexte écran : "${screenContext}". Ghofrane dit : "${safeMessage}".` }
+            ]}],
             config: { systemInstruction: SYSTEM_INSTRUCTION }
         });
 
-        return res.json({ reply: result.text, screenContext, provider: 'gemini', model: usedModel });
+        res.json({ reply: result.text, screenContext });
     } catch (error) {
         // OVERLAY APP CORRECTION: logging détaillé pour diagnostiquer les 502.
         const status = Number(error?.status || error?.response?.status) || 0;
@@ -435,10 +289,7 @@ async function handleChatRequest(req, res) {
             code: 'UPSTREAM_ERROR'
         });
     }
-}
-
-app.post('/chat', handleChatRequest);
-app.post('/api/chat', handleChatRequest);
+});
 
 // OVERLAY APP: endpoint de validation d'une clé API Gemini saisie dans le panneau.
 app.post('/api/test-key', async (req, res) => {
@@ -803,407 +654,29 @@ async function warmUpLocalTts() {
 
 const localTtsInitPromise = warmUpLocalTts();
 
-// ============================================================================
-// STT LOCAL (faster-whisper, MIT) + TTS LOCAL (Piper, GPL-3.0 / CC BY 4.0)
-// + Cache disque SHA-256 pour STT et TTS
-// ============================================================================
-const PYTHON_BIN = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3');
-const STT_WHISPER_SCRIPT = path.resolve(process.cwd(), 'scripts', 'stt_faster_whisper.py');
-const TTS_PIPER_SCRIPT = path.resolve(process.cwd(), 'scripts', 'tts_piper.py');
-const TTS_EDGE_SCRIPT = path.resolve(process.cwd(), 'scripts', 'tts_edge.py');
-const EDGE_TTS_DEFAULT_VOICE = process.env.EDGE_TTS_VOICE || 'fr-FR-VivienneMultilingualNeural';
-
-const LOCAL_STT_MODEL = process.env.WHISPER_MODEL || 'base';
-const LOCAL_STT_LANGUAGE = process.env.WHISPER_LANGUAGE || 'fr';
-const LOCAL_STT_DEVICE = process.env.WHISPER_DEVICE || 'cpu';
-const LOCAL_STT_COMPUTE_TYPE = process.env.WHISPER_COMPUTE_TYPE || 'int8';
-const LOCAL_STT_CACHE_DIR = path.resolve(
-    process.env.SARRA_STT_CACHE_DIR || path.join(process.cwd(), 'cache', 'stt')
-);
-
-const PREFERRED_TTS_ENGINE = (process.env.TTS_ENGINE || 'piper').trim().toLowerCase(); // 'piper' | 'supertonic'
-const PIPER_MODEL_PATH = path.resolve(
-    process.env.PIPER_MODEL || path.join(process.cwd(), 'models', 'piper', 'fr_FR-siwis-medium.onnx')
-);
-
-const sttInFlight = new Map();
-
-function buildSttCacheKey(wavBuf, model, lang) {
-    return createHash('sha256')
-        .update(wavBuf)
-        .update(`\0${model}\0${lang}\0faster-whisper`)
-        .digest('hex');
-}
-
-function runPythonStt(wavPath, { model, language }) {
-    return new Promise((resolve, reject) => {
-        const args = [
-            STT_WHISPER_SCRIPT,
-            wavPath,
-            '--model', model,
-            '--language', language,
-            '--device', LOCAL_STT_DEVICE,
-            '--compute-type', LOCAL_STT_COMPUTE_TYPE
-        ];
-        const child = spawn(PYTHON_BIN, args, { windowsHide: true });
-        let stdout = '';
-        let stderr = '';
-        child.stdout.on('data', (chunk) => { stdout += chunk.toString('utf8'); });
-        child.stderr.on('data', (chunk) => { stderr += chunk.toString('utf8'); });
-        child.on('error', (err) => reject(err));
-        child.on('close', (code) => {
-            const trimmed = stdout.trim();
-            let parsed = null;
-            if (trimmed) {
-                try {
-                    parsed = JSON.parse(trimmed.split('\n').pop());
-                } catch {
-                    parsed = null;
-                }
-            }
-            if (code === 0 && parsed?.ok) {
-                return resolve(parsed);
-            }
-            const errMsg = parsed?.error || stderr.trim() || `faster-whisper exit code ${code}`;
-            const err = new Error(errMsg);
-            err.code = parsed?.code || 'STT_FAILED';
-            reject(err);
-        });
-    });
-}
-
-function runPiperTts(text, outWavPath, { modelPath, speaker, lengthScale }) {
-    return new Promise((resolve, reject) => {
-        const args = [
-            TTS_PIPER_SCRIPT,
-            '--model', modelPath,
-            '--output', outWavPath,
-            '--length-scale', String(lengthScale)
-        ];
-        if (Number.isInteger(speaker) && speaker >= 0) {
-            args.push('--speaker', String(speaker));
-        }
-        const child = spawn(PYTHON_BIN, args, { windowsHide: true });
-        let stderr = '';
-        child.stderr.on('data', (chunk) => { stderr += chunk.toString('utf8'); });
-        child.on('error', (err) => reject(err));
-        child.on('close', (code) => {
-            if (code === 0) return resolve();
-            const err = new Error(stderr.trim() || `Piper exit code ${code}`);
-            err.code = 'PIPER_FAILED';
-            reject(err);
-        });
-        child.stdin.write(text, 'utf8');
-        child.stdin.end();
-    });
-}
-
-async function handleSttRequest(req, res) {
+app.post('/api/tts', async (req, res) => {
     const tReq = Date.now();
-    try {
-        let wavBuf = null;
-        let language = LOCAL_STT_LANGUAGE;
-        let model = LOCAL_STT_MODEL;
-
-        if (Buffer.isBuffer(req.body) && req.body.length > 44) {
-            wavBuf = req.body;
-            if (typeof req.query.lang === 'string' && req.query.lang.trim()) {
-                language = req.query.lang.trim().toLowerCase();
-            }
-            if (typeof req.query.model === 'string' && req.query.model.trim()) {
-                model = req.query.model.trim();
-            }
-        } else if (req.body && typeof req.body.audioBase64 === 'string') {
-            wavBuf = Buffer.from(req.body.audioBase64, 'base64');
-            if (typeof req.body.language === 'string' && req.body.language.trim()) {
-                language = req.body.language.trim().toLowerCase();
-            }
-            if (typeof req.body.model === 'string' && req.body.model.trim()) {
-                model = req.body.model.trim();
-            }
-        }
-
-        if (!wavBuf || wavBuf.length <= 44) {
-            return res.status(400).json({
-                ok: false,
-                error: 'Audio WAV 16kHz requis (corps binaire audio/wav ou JSON audioBase64)',
-                code: 'BAD_REQUEST'
-            });
-        }
-
-        const cacheKey = buildSttCacheKey(wavBuf, model, language);
-        const cacheFile = path.join(LOCAL_STT_CACHE_DIR, `${cacheKey}.json`);
-
-        if (existsSync(cacheFile)) {
-            try {
-                const cachedData = JSON.parse(await readFile(cacheFile, 'utf8'));
-                const now = new Date();
-                utimes(cacheFile, now, now).catch(() => {});
-                res.set({
-                    'X-Sarra-STT-Cache': 'HIT',
-                    'X-Sarra-STT-Key': cacheKey,
-                    'X-Sarra-STT-Engine': 'faster-whisper',
-                    'X-Sarra-STT-Latency-Ms': String(Date.now() - tReq)
-                });
-                return res.json({
-                    ok: true,
-                    text: cachedData.text || '',
-                    language: cachedData.language || language,
-                    model: cachedData.model || model,
-                    engine: 'faster-whisper',
-                    cached: true,
-                    latencyMs: Date.now() - tReq
-                });
-            } catch {
-                // cache corrompu -> recalcul
-            }
-        }
-
-        let pending = sttInFlight.get(cacheKey);
-        if (!pending) {
-            pending = (async () => {
-                await mkdir(LOCAL_STT_CACHE_DIR, { recursive: true });
-                const tmpWav = path.join(LOCAL_STT_CACHE_DIR, `${cacheKey}.${process.pid}.${Date.now()}.wav`);
-                await writeFile(tmpWav, wavBuf);
-                try {
-                    const result = await runPythonStt(tmpWav, { model, language });
-                    const payload = {
-                        text: result.text || '',
-                        language: result.language || language,
-                        model: result.model || model,
-                        duration: result.duration || 0
-                    };
-                    const tmpJson = path.join(LOCAL_STT_CACHE_DIR, `${cacheKey}.${process.pid}.${Date.now()}.tmp`);
-                    await writeFile(tmpJson, JSON.stringify(payload), 'utf8');
-                    await rename(tmpJson, cacheFile);
-                    return payload;
-                } finally {
-                    unlink(tmpWav).catch(() => {});
-                }
-            })();
-            sttInFlight.set(cacheKey, pending);
-            pending.finally(() => sttInFlight.delete(cacheKey));
-        }
-
-        const sttResult = await pending;
-        res.set({
-            'X-Sarra-STT-Cache': 'MISS',
-            'X-Sarra-STT-Key': cacheKey,
-            'X-Sarra-STT-Engine': 'faster-whisper',
-            'X-Sarra-STT-Latency-Ms': String(Date.now() - tReq)
-        });
-        return res.json({
-            ok: true,
-            text: sttResult.text,
-            language: sttResult.language,
-            model: sttResult.model,
-            engine: 'faster-whisper',
-            cached: false,
-            latencyMs: Date.now() - tReq
-        });
-    } catch (error) {
-        console.error('❌ [STT LOCAL] Échec transcription POST /stt:', error?.message || error);
-        const status = error?.code === 'FASTER_WHISPER_NOT_INSTALLED' ? 503 : 500;
-        return res.status(status).json({
-            ok: false,
-            error: error?.code || 'LOCAL_STT_FAILED',
-            message: error?.message || 'Erreur interne STT local (faster-whisper)'
-        });
-    }
-}
-
-app.post('/stt', handleSttRequest);
-app.post('/api/stt', handleSttRequest);
-
-function runEdgeTts(text, outMp3Path, { voice, rate }) {
-    return new Promise((resolve, reject) => {
-        const args = [
-            TTS_EDGE_SCRIPT,
-            '--output', outMp3Path,
-            '--voice', voice,
-            '--rate', rate
-        ];
-        const child = spawn(PYTHON_BIN, args, { windowsHide: true });
-        let stderr = '';
-        child.stderr.on('data', (chunk) => { stderr += chunk.toString('utf8'); });
-        child.on('error', (err) => reject(err));
-        child.on('close', (code) => {
-            if (code === 0) return resolve();
-            const err = new Error(stderr.trim() || `Edge TTS exit code ${code}`);
-            err.code = 'EDGE_TTS_FAILED';
-            reject(err);
-        });
-        child.stdin.write(text, 'utf8');
-        child.stdin.end();
-    });
-}
-
-async function handleTtsRequest(req, res) {
-    const tReq = Date.now();
-    const body = req.body || {};
-    const rawText = typeof body.text === 'string' ? body.text.trim() : '';
-    if (!rawText) {
-        return res.status(400).json({ ok: false, error: 'Texte requis pour /tts', code: 'BAD_REQUEST' });
-    }
-    if (rawText.length > 2000) {
-        return res.status(400).json({ ok: false, error: 'Texte trop long (2000 caractères max)', code: 'BAD_REQUEST' });
-    }
-
-    const requestedEngine = typeof body.engine === 'string' ? body.engine.trim().toLowerCase() : PREFERRED_TTS_ENGINE;
-
-    // 0) Moteur Edge TTS (voix neurale HD gratuite sans clé API) + Cache disque SHA-256
-    if (requestedEngine === 'edge' && existsSync(TTS_EDGE_SCRIPT)) {
-        const voice = (typeof body.voice === 'string' && body.voice.includes('Neural'))
-            ? body.voice.trim()
-            : EDGE_TTS_DEFAULT_VOICE;
-        const parsedSpeed = Number(body.speed);
-        const speed = Number.isFinite(parsedSpeed) ? Math.max(0.5, Math.min(2.0, parsedSpeed)) : 1.0;
-        const pct = Math.round((speed - 1) * 100);
-        const rate = `${pct >= 0 ? '+' : ''}${pct}%`;
-        const cacheKey = buildTtsCacheKey(rawText, voice, 'fr', `edge:${rate}`);
-        const cacheFile = path.join(LOCAL_TTS_CACHE_DIR, `${cacheKey}.mp3`);
-
-        try {
-            if (existsSync(cacheFile)) {
-                const st = await stat(cacheFile);
-                if (st.isFile() && st.size > 128) {
-                    const mp3Buf = await readFile(cacheFile);
-                    const now = new Date();
-                    utimes(cacheFile, now, now).catch(() => {});
-                    res.set({
-                        'Content-Type': 'audio/mpeg',
-                        'X-Sarra-TTS-Cache': 'HIT',
-                        'X-Sarra-TTS-Key': cacheKey,
-                        'X-Sarra-TTS-Engine': 'edge-tts',
-                        'X-Sarra-TTS-Voice': voice,
-                        'X-Sarra-TTS-Latency-Ms': String(Date.now() - tReq)
-                    });
-                    return res.send(mp3Buf);
-                }
-            }
-
-            let pending = ttsInFlight.get(cacheKey);
-            if (!pending) {
-                pending = (async () => {
-                    await mkdir(LOCAL_TTS_CACHE_DIR, { recursive: true });
-                    const tmpFile = path.join(LOCAL_TTS_CACHE_DIR, `${cacheKey}.${process.pid}.${Date.now()}.mp3`);
-                    await runEdgeTts(rawText, tmpFile, { voice, rate });
-                    const mp3Buf = await readFile(tmpFile);
-                    await rename(tmpFile, cacheFile);
-                    await evictTtsCacheIfNeeded();
-                    return mp3Buf;
-                })();
-                ttsInFlight.set(cacheKey, pending);
-                pending.then(() => ttsInFlight.delete(cacheKey), () => ttsInFlight.delete(cacheKey));
-            }
-
-            const mp3Buf = await pending;
-            res.set({
-                'Content-Type': 'audio/mpeg',
-                'X-Sarra-TTS-Cache': 'MISS',
-                'X-Sarra-TTS-Key': cacheKey,
-                'X-Sarra-TTS-Engine': 'edge-tts',
-                'X-Sarra-TTS-Voice': voice,
-                'X-Sarra-TTS-Latency-Ms': String(Date.now() - tReq)
-            });
-            return res.send(mp3Buf);
-        } catch (error) {
-            console.error('❌ [TTS EDGE] Échec synthèse POST /tts:', error?.message || error);
-            return res.status(500).json({
-                ok: false,
-                error: 'EDGE_TTS_FAILED',
-                message: error?.message || 'Erreur interne Edge TTS'
-            });
-        }
-    }
-
-    const piperAvailable = existsSync(PIPER_MODEL_PATH) && existsSync(TTS_PIPER_SCRIPT);
-    const usePiper = requestedEngine === 'piper' || (requestedEngine !== 'supertonic' && piperAvailable);
-
-    // 1) Moteur Piper (GPL-3.0 moteur, CC BY 4.0 voix) + Cache disque SHA-256
-    if (usePiper && piperAvailable) {
-        const rawLang = typeof body.lang === 'string' ? body.lang.trim().toLowerCase() : 'fr';
-        const parsedSpeed = Number(body.speed);
-        const speed = Number.isFinite(parsedSpeed) ? Math.max(0.5, Math.min(2.0, parsedSpeed)) : 1.0;
-        const lengthScale = Number((1 / speed).toFixed(3));
-        const speaker = Number.isInteger(body.speaker) ? body.speaker : null;
-        const modelName = path.basename(PIPER_MODEL_PATH);
-        const engineVersion = `piper:${modelName}|ls=${lengthScale}${speaker !== null ? `|spk=${speaker}` : ''}`;
-        const cacheKey = buildTtsCacheKey(rawText, modelName, rawLang, engineVersion);
-        const cacheFile = path.join(LOCAL_TTS_CACHE_DIR, `${cacheKey}.wav`);
-
-        try {
-            if (existsSync(cacheFile)) {
-                const st = await stat(cacheFile);
-                if (st.isFile() && st.size > 44) {
-                    const wavBuf = await readFile(cacheFile);
-                    const now = new Date();
-                    utimes(cacheFile, now, now).catch(() => {});
-                    res.set({
-                        'Content-Type': 'audio/wav',
-                        'X-Sarra-TTS-Cache': 'HIT',
-                        'X-Sarra-TTS-Key': cacheKey,
-                        'X-Sarra-TTS-Engine': 'piper',
-                        'X-Sarra-TTS-Voice': modelName,
-                        'X-Sarra-TTS-Latency-Ms': String(Date.now() - tReq)
-                    });
-                    return res.send(wavBuf);
-                }
-            }
-
-            let pending = ttsInFlight.get(cacheKey);
-            if (!pending) {
-                pending = (async () => {
-                    await mkdir(LOCAL_TTS_CACHE_DIR, { recursive: true });
-                    const tmpFile = path.join(LOCAL_TTS_CACHE_DIR, `${cacheKey}.${process.pid}.${Date.now()}.wav`);
-                    await runPiperTts(rawText, tmpFile, {
-                        modelPath: PIPER_MODEL_PATH,
-                        speaker,
-                        lengthScale
-                    });
-                    const wavBuf = await readFile(tmpFile);
-                    await rename(tmpFile, cacheFile);
-                    await evictTtsCacheIfNeeded();
-                    return wavBuf;
-                })();
-                ttsInFlight.set(cacheKey, pending);
-                pending.then(() => ttsInFlight.delete(cacheKey), () => ttsInFlight.delete(cacheKey));
-            }
-
-            const wavBuf = await pending;
-            res.set({
-                'Content-Type': 'audio/wav',
-                'X-Sarra-TTS-Cache': 'MISS',
-                'X-Sarra-TTS-Key': cacheKey,
-                'X-Sarra-TTS-Engine': 'piper',
-                'X-Sarra-TTS-Voice': modelName,
-                'X-Sarra-TTS-Latency-Ms': String(Date.now() - tReq)
-            });
-            return res.send(wavBuf);
-        } catch (error) {
-            console.error('❌ [TTS PIPER] Échec synthèse POST /tts:', error?.message || error);
-            return res.status(500).json({
-                ok: false,
-                error: 'PIPER_TTS_FAILED',
-                message: error?.message || 'Erreur interne de synthèse Piper'
-            });
-        }
-    }
-
-    // 2) Fallback / option Supertonic 3 (sherpa-onnx-node)
     await localTtsInitPromise;
     if (!localTtsState.ready || !localTtsInstance || !sherpaOnnxModule) {
-        console.error(`❌ POST ${req.path} refusé: Piper non configuré (${PIPER_MODEL_PATH}) et Supertonic 3 indisponible (${localTtsState.code})`);
+        console.error(`❌ POST /api/tts refusé (${localTtsState.code}): ${localTtsState.error}`);
         return res.status(503).json({
             ok: false,
             error: 'LOCAL_TTS_UNAVAILABLE',
-            code: usePiper ? 'PIPER_MODEL_MISSING' : localTtsState.code,
-            message: usePiper
-                ? `Modèle Piper introuvable dans ${PIPER_MODEL_PATH} (téléchargez une voix .onnx + .onnx.json ou définissez PIPER_MODEL)`
-                : (localTtsState.error || 'Moteur TTS local indisponible'),
-            piperModelPath: PIPER_MODEL_PATH,
-            modelDir: LOCAL_TTS_MODEL_DIR
+            code: localTtsState.code,
+            message: localTtsState.error || 'Moteur TTS local indisponible',
+            modelDir: LOCAL_TTS_MODEL_DIR,
+            missingFiles: localTtsState.missingFiles,
+            invalidFiles: localTtsState.invalidFiles
         });
+    }
+
+    const body = req.body || {};
+    const rawText = typeof body.text === 'string' ? body.text.trim() : '';
+    if (!rawText) {
+        return res.status(400).json({ ok: false, error: 'Texte requis pour /api/tts', code: 'BAD_REQUEST' });
+    }
+    if (rawText.length > 2000) {
+        return res.status(400).json({ ok: false, error: 'Texte trop long (2000 caractères max)', code: 'BAD_REQUEST' });
     }
 
     const { voiceId, sid } = resolveSupertonicVoice(body.voice);
@@ -1263,7 +736,7 @@ async function handleTtsRequest(req, res) {
                 return wavBuf;
             })();
             ttsInFlight.set(cacheKey, pending);
-            pending.then(() => ttsInFlight.delete(cacheKey), () => ttsInFlight.delete(cacheKey));
+            pending.finally(() => ttsInFlight.delete(cacheKey));
         }
 
         const wavBuf = await pending;
@@ -1277,17 +750,14 @@ async function handleTtsRequest(req, res) {
         });
         return res.send(wavBuf);
     } catch (error) {
-        console.error('❌ [TTS LOCAL] Échec synthèse POST /tts:', error?.message || error);
+        console.error('❌ [TTS LOCAL] Échec synthèse POST /api/tts:', error?.message || error);
         return res.status(500).json({
             ok: false,
             error: 'LOCAL_TTS_SYNTHESIS_FAILED',
             message: error?.message || 'Erreur interne de synthèse TTS locale'
         });
     }
-}
-
-app.post('/tts', handleTtsRequest);
-app.post('/api/tts', handleTtsRequest);
+});
 
 // SÉCURITÉ: aucune autre route ne déclenche de logique métier (Gemini, capture, ...).
 app.use((req, res) => {
