@@ -72,6 +72,10 @@ function composeLiveInstruction(opts = {}) {
     );
   }
 
+  blocks.push(
+    "Outil de saisie clavier actif : quand l'utilisateur te demande d'écrire, taper ou dicter un texte dans le champ où se trouve son curseur, appelle l'outil `type_text` avec le texte exact à insérer (et `pressEnter: true` uniquement s'il demande de valider/envoyer)."
+  );
+
   const avatarName = clean(state.avatarName, 80);
   const userName = clean(state.userName, 80);
 

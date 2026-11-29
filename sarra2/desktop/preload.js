@@ -314,6 +314,9 @@ const sarra8 = {
   setScreenVision: (enabled) => ipcRenderer.invoke('screen:set-enabled', Boolean(enabled)),
   getScreenVisionStatus: () => ipcRenderer.invoke('screen:status'),
 
+  /* Module Type Text (saisie dans le champ actif) */
+  typeText: (text, opts = {}) => ipcRenderer.invoke('keyboard:type', { text, ...(opts || {}) }),
+
   /* TTS */
   getTtsStatus: () => ipcRenderer.invoke('tts:status'),
   restartTts: () => ipcRenderer.invoke('tts:restart'),

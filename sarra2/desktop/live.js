@@ -60,6 +60,24 @@ const EMOTION_TOOL = {
         required: ['emotion', 'intensity'],
       },
     },
+    {
+      name: 'type_text',
+      description: "Écrit/colle du texte directement dans le champ de saisie où le curseur de l'utilisateur est actuellement actif.",
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          text: {
+            type: 'STRING',
+            description: 'Le texte exact à écrire dans le champ de saisie actif.',
+          },
+          pressEnter: {
+            type: 'BOOLEAN',
+            description: 'Mettre à true uniquement si l’utilisateur demande aussi de valider/envoyer avec Entrée.',
+          },
+        },
+        required: ['text'],
+      },
+    },
   ],
 };
 

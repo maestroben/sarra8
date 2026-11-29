@@ -42,6 +42,7 @@ const path = require('path');
 const { StateStore, hasRequiredOnboardingFields, clampNumber } = require('./lib/state-store');
 const gemini = require('./lib/gemini');
 const screenVision = require('./lib/screen-vision');
+const typeText = require('./lib/type-text');
 const { TtsHostBridge, DEFAULT_HOST, DEFAULT_PORT } = require('./lib/tts-bridge');
 const { LiveManager } = require('./live');
 const { composeLiveInstruction } = require('./lib/live-instruction');
@@ -849,6 +850,11 @@ function registerIpc() {
     error: "Voix en ligne indisponible dans cette version : la voix Windows de l'hôte Python est utilisée."
   }));
 
+  /* ---------------- Module Type Text (saisie dans le champ actif) ---------------- */
+  ipcMain.handle('keyboard:type', async (event, payload = {}) => {
+    return typeText.typeIntoActiveField(payload.text, { pressEnter: payload.pressEnter === true });
+  });
+
   /* ---------------- Vision Proxy & Screen Vision Module (ON/OFF) ---------------- */
   ipcMain.handle('screen:status', () => screenVision.getStatus());
   ipcMain.handle('screen:set-enabled', (event, flag) => {
@@ -1009,6 +1015,17 @@ function registerIpc() {
       instruction,
       owner,
       emit: (liveEvent) => {
+        // 0) Outil serveur `type_text` : écrit directement dans le champ où le curseur est actif
+        if (liveEvent.type === 'tool-call' && liveEvent.name === 'type_text') {
+          const textArg = String((liveEvent.args && liveEvent.args.text) || '');
+          const pressEnter = Boolean(liveEvent.args && liveEvent.args.pressEnter);
+          console.log(`[type-text] saisie demandée (${textArg.length} car., enter=${pressEnter})`);
+          void typeText.typeIntoActiveField(textArg, { pressEnter }).then((res) => {
+            liveManager.sendToolResponse(liveEvent.sessionId, liveEvent.toolCallId, 'type_text', res);
+          });
+          return;
+        }
+
         // 1) relais vers la fenêtre demandeuse
         liveEmitTo(win, liveEvent);
 
