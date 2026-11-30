@@ -870,11 +870,17 @@ function registerIpc() {
     }
   });
 
+  const modelTestLogPath = path.join(ROOT, 'model-test.log');
+  try {
+    if (!fs.existsSync(modelTestLogPath)) {
+      fs.writeFileSync(modelTestLogPath, `[${new Date().toISOString()}] Journal des tests de modèles Sarra initialisé.\n\n`, 'utf8');
+    }
+  } catch { /* noop */ }
+
   ipcMain.handle('log:append-model-test', (event, line) => {
     try {
-      const logPath = path.join(ROOT, 'model-test.log');
-      fs.appendFileSync(logPath, `${String(line || '').trim()}\n\n`, 'utf8');
-      return { ok: true, path: logPath };
+      fs.appendFileSync(modelTestLogPath, `${String(line || '').trim()}\n\n`, 'utf8');
+      return { ok: true, path: modelTestLogPath };
     } catch (err) {
       return { ok: false, error: err && err.message ? err.message : String(err) };
     }
