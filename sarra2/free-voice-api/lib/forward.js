@@ -203,6 +203,7 @@ function builders() {
             text: o.text,
             target_language_code: lang,
             speaker,
+            model: "bulbul:v2",
           }),
         },
       };
