@@ -486,6 +486,43 @@ const server = http.createServer(async (req, res) => {
       const msgs = Array.isArray(body?.messages) ? body.messages : [];
       const lastUser = [...msgs].reverse().find((m) => m && m.role === "user" && m.content);
       const userText = String(lastUser?.content || "").trim();
+
+      // Si Google AI Studio est configuré dans le routeur, on délègue le raisonnement à Gemini
+      const aiStudioKey = store.revealKey("google-ai-studio");
+      if (aiStudioKey && userText) {
+        try {
+          const reqModel = String(body?.model || "").replace(/^google-ai-studio\//i, "");
+          const chatModel = /^gemini-/i.test(reqModel) && !/tts/i.test(reqModel) ? reqModel : "gemini-2.5-flash";
+          const sysMsg = msgs.find((m) => m && m.role === "system" && m.content);
+          const contents = msgs
+            .filter((m) => m && (m.role === "user" || m.role === "assistant") && m.content)
+            .map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: String(m.content) }] }));
+          const gRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(chatModel)}:generateContent`, {
+            method: "POST",
+            headers: { "x-goog-api-key": aiStudioKey, "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...(sysMsg ? { systemInstruction: { parts: [{ text: String(sysMsg.content) }] } } : {}),
+              contents: contents.length ? contents : [{ role: "user", parts: [{ text: userText }] }],
+              generationConfig: { temperature: typeof body?.temperature === "number" ? body.temperature : 0.85 },
+            }),
+            signal: AbortSignal.timeout(25000),
+          });
+          if (gRes.ok) {
+            const gData = await gRes.json().catch(() => ({}));
+            const textReply = (gData?.candidates?.[0]?.content?.parts || []).map((pt) => pt.text || "").join("").trim();
+            if (textReply) {
+              return json(res, 200, {
+                id: `chatcmpl-${Date.now()}`,
+                object: "chat.completion",
+                created: Math.floor(Date.now() / 1000),
+                model: `google-ai-studio/${chatModel}`,
+                choices: [{ index: 0, message: { role: "assistant", content: textReply }, finish_reason: "stop" }],
+              });
+            }
+          }
+        } catch { /* fallback local ci-dessous */ }
+      }
+
       let reply = "Bonjour ! Je suis connectée via ta clé API unifiée. Comment puis-je t'aider ?";
       if (userText) {
         const low = userText.toLowerCase();

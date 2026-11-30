@@ -7,6 +7,26 @@
   },
   "providers": [
     {
+      "id": "google-ai-studio",
+      "name": "Google AI Studio (Gemini)",
+      "tagline": "Modèles Gemini vocaux (TTS) et neuronaux gratuits via AI Studio",
+      "category": "hyperscaler",
+      "offer": { "type": "monthly", "label": "Free Tier AI Studio", "quantity": "Quota gratuit quotidien (RPM/RPD)", "estCharactersPerMonth": 150000, "estMinutesPerMonth": 150, "rollover": false },
+      "cardRequired": false,
+      "commercialUse": "yes",
+      "commercialNote": "Gratuit sans carte sur aistudio.google.com (soumis aux quotas free tier).",
+      "models": ["gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts", "gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"],
+      "sttModels": ["gemini-2.5-flash"],
+      "voices": "30+ (Kore, Puck, Zephyr, Aoede, Charon, Fenrir…)",
+      "languages": "70+",
+      "links": { "site": "https://aistudio.google.com/", "key": "https://aistudio.google.com/apikey", "docs": "https://ai.google.dev/gemini-api/docs/speech-generation", "pricing": "https://ai.google.dev/pricing" },
+      "api": { "routable": true, "baseUrl": "https://generativelanguage.googleapis.com", "ttsPath": "/v1beta/models/{model}:generateContent", "method": "POST", "auth": { "type": "header", "name": "x-goog-api-key", "template": "x-goog-api-key: VOTRE_CLE" }, "bodyHint": "{\"contents\":[{\"parts\":[{\"text\":\"...\"}]}],\"generationConfig\":{\"responseModalities\":[\"AUDIO\"],\"speechConfig\":{\"voiceConfig\":{\"prebuiltVoiceConfig\":{\"voiceName\":\"Kore\"}}}}}", "voiceDefault": "Kore", "returnsAudio": true },
+      "verifiedAt": "2026-11-29",
+      "score": 96,
+      "priority": 1,
+      "catch": "Quotas RPM/RPD sur le plan gratuit ; les modèles TTS renvoient du PCM 24kHz converti automatiquement en WAV."
+    },
+    {
       "id": "elevenlabs",
       "name": "ElevenLabs",
       "tagline": "Voix ultra-réalistes, clonage, agents vocaux",

@@ -21,6 +21,33 @@ function safeVoice(providerId, voice, fallback) {
 
 function builders() {
   return {
+    "google-ai-studio": (p, o) => {
+      const rawModel = typeof o.model === "string" ? o.model.trim().replace(/^google-ai-studio\//i, "") : "";
+      const modelId = /tts/i.test(rawModel) ? rawModel : "gemini-2.5-flash-preview-tts";
+      const voiceName = safeVoice("google-ai-studio", o.voice, p.api.voiceDefault || "Kore");
+      return {
+        url: `${p.api.baseUrl}/v1beta/models/${encodeURIComponent(modelId)}:generateContent`,
+        options: {
+          method: "POST",
+          headers: {
+            "x-goog-api-key": o.key,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: o.text }] }],
+            generationConfig: {
+              responseModalities: ["AUDIO"],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName },
+                },
+              },
+            },
+          }),
+        },
+      };
+    },
+
     elevenlabs: (p, o) => {
       const voiceId = safeVoice("elevenlabs", o.voice, p.api.voiceDefault);
       const rawModel = typeof o.model === "string" ? o.model.trim() : "";
@@ -211,23 +238,59 @@ function builders() {
   };
 }
 
+/** Encapsule un buffer PCM 16-bit mono en WAV standard lisible par tous les lecteurs. */
+function pcmToWav(pcm, sampleRate = 24000, channels = 1, bitsPerSample = 16) {
+  const byteRate = sampleRate * channels * (bitsPerSample / 8);
+  const blockAlign = channels * (bitsPerSample / 8);
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0);
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write("WAVE", 8);
+  header.write("fmt ", 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write("data", 36);
+  header.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([header, pcm]);
+}
+
 /** Extrait un buffer audio d'une réponse (octets bruts, base64 JSON, ou URL). */
 async function extractAudio(res) {
   const ct = (res.headers.get("content-type") || "").toLowerCase();
   if (ct.startsWith("audio/") || ct.includes("octet-stream") || ct.includes("mpeg")) {
-    return Buffer.from(await res.arrayBuffer());
+    return { buffer: Buffer.from(await res.arrayBuffer()), contentType: ct.split(";")[0] || "audio/mpeg" };
   }
   const text = await res.text();
   let json;
   try { json = JSON.parse(text); } catch { json = null; }
   if (json) {
-    if (json.audioContent) return Buffer.from(json.audioContent, "base64");         // Google
-    if (Array.isArray(json.audios) && json.audios[0]) return Buffer.from(json.audios[0], "base64"); // Sarvam
+    // Google AI Studio (Gemini TTS) : candidates[0].content.parts[*].inlineData
+    const parts = json?.candidates?.[0]?.content?.parts;
+    if (Array.isArray(parts)) {
+      const audioPart = parts.find((pt) => pt && pt.inlineData && pt.inlineData.data);
+      if (audioPart) {
+        const raw = Buffer.from(audioPart.inlineData.data, "base64");
+        const mime = String(audioPart.inlineData.mimeType || "audio/L16;rate=24000").toLowerCase();
+        if (mime.includes("l16") || mime.includes("pcm")) {
+          const rateMatch = mime.match(/rate=(\d+)/);
+          const rate = rateMatch ? Number(rateMatch[1]) : 24000;
+          return { buffer: pcmToWav(raw, rate, 1, 16), contentType: "audio/wav" };
+        }
+        return { buffer: raw, contentType: mime.split(";")[0] || "audio/wav" };
+      }
+    }
+    if (json.audioContent) return { buffer: Buffer.from(json.audioContent, "base64"), contentType: "audio/mpeg" };         // Google Cloud
+    if (Array.isArray(json.audios) && json.audios[0]) return { buffer: Buffer.from(json.audios[0], "base64"), contentType: "audio/wav" }; // Sarvam
     const url = json.audioFile || json.audio_url || json.url || json.audioStreamUrl; // Murf & co
     if (url && typeof url === "string" && url.startsWith("http")) {
       const dl = await fetch(url);
       if (!dl.ok) throw new Error(`Téléchargement audio HTTP ${dl.status}`);
-      return Buffer.from(await dl.arrayBuffer());
+      return { buffer: Buffer.from(await dl.arrayBuffer()), contentType: dl.headers.get("content-type") || "audio/mpeg" };
     }
   }
   throw new Error("Réponse sans audio exploitable : " + text.slice(0, 200));
@@ -251,12 +314,12 @@ async function forwardTts(provider, { key, text, voice, model }) {
       const body = (await res.text().catch(() => "")).slice(0, 300);
       return { ok: false, status: res.status, error: `HTTP ${res.status} — ${body}` };
     }
-    const buffer = await extractAudio(res);
+    const extracted = await extractAudio(res);
     return {
       ok: true,
       status: res.status,
-      buffer,
-      contentType: res.headers.get("content-type") || "audio/mpeg",
+      buffer: extracted.buffer,
+      contentType: extracted.contentType || res.headers.get("content-type") || "audio/mpeg",
     };
   } catch (e) {
     return { ok: false, status: 0, error: e.name === "AbortError" ? "Délai dépassi (45 s)" : e.message };
