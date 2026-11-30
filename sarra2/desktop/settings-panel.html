@@ -664,7 +664,7 @@ const OB = [
 function highlightMissing(names = []) {
   const set = new Set(names);
   for (const item of OB) {
-    const missing = set.has(item.key) || !String(item.input.value || '').trim();
+    const missing = set.has(item.key);
     item.wrap.classList.toggle('missing', missing);
     item.mainWrap.classList.toggle('missing', missing);
   }
