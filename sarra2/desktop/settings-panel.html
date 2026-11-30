@@ -270,18 +270,20 @@
   <!-- Moteur IA -->
   <section class="card">
     <h2>Moteur de raisonnement &amp; voix</h2>
-    <p class="hint">Gemini est le moteur par défaut (raisonnement + voix). Groq reste disponible si une clé est fournie.</p>
+    <p class="hint">La Clé API Unifiée pilote automatiquement les fournisseurs et modèles attachés (/v1). Gemini reste disponible en secours optionnel.</p>
     <div class="grid two">
       <label class="field">
         <span>Moteur</span>
         <select id="provider">
-          <option value="gemini" selected>Google Gemini (défaut)</option>
+          <option value="unified" selected>Clé API Unifiée (Auto / Failover)</option>
+          <option value="gemini">Google Gemini (secours)</option>
           <option value="groq">Groq (llama-3.3-70b)</option>
         </select>
       </label>
       <label class="field">
         <span>Modèle</span>
-        <input type="text" id="model" placeholder="gemini-2.5-flash" />
+        <input type="text" id="model" list="unified-models-list" placeholder="auto" />
+        <datalist id="unified-models-list"></datalist>
       </label>
     </div>
     <label class="field" id="field-unifiedApiKey" style="margin-top:11px">
@@ -741,11 +743,12 @@ async function submitOnboarding() {
  * ========================================================================== */
 async function save(asDefault = false) {
   const form = readForm();
-  const missing = ['avatarName', 'userName', 'geminiApiKey'].filter((k) => !form[k]);
+  const missing = ['avatarName', 'userName'].filter((k) => !form[k]);
+  if (!form.unifiedApiKey && !form.geminiApiKey) missing.push('unifiedApiKey');
   highlightMissing(missing);
 
   if (asDefault && missing.length) {
-    els.saveMsg.textContent = "Champs requis manquants : nom de l'avatar, nom de l'utilisateur, clé API.";
+    els.saveMsg.textContent = "Champs requis manquants : nom de l'avatar, nom de l'utilisateur, et Clé API Unifiée (ou Gemini).";
     els.saveMsg.className = 'msg err';
     return;
   }
@@ -882,6 +885,48 @@ function bind() {
     $('toggle-unified-key').textContent = hidden ? 'Masquer' : 'Afficher';
   });
 
+  function populateUnifiedEngines(providers = [], models = []) {
+    const providerSel = $('provider');
+    if (providerSel) {
+      const currentVal = providerSel.value || 'unified';
+      providerSel.innerHTML = '';
+      const autoOpt = document.createElement('option');
+      autoOpt.value = 'unified';
+      autoOpt.textContent = providers.length
+        ? `Clé API Unifiée · Auto (${providers.length} API actives)`
+        : 'Clé API Unifiée (Auto / Failover)';
+      providerSel.appendChild(autoOpt);
+
+      for (const p of providers) {
+        const id = typeof p === 'string' ? p : (p?.id || p?.slug || p?.name || '');
+        const label = typeof p === 'string' ? p : (p?.name || p?.id || id);
+        if (!id) continue;
+        const opt = document.createElement('option');
+        opt.value = `unified:${id}`;
+        opt.textContent = `${label} (Clé unifiée)`;
+        providerSel.appendChild(opt);
+      }
+      const gemOpt = document.createElement('option');
+      gemOpt.value = 'gemini';
+      gemOpt.textContent = 'Google Gemini (secours optionnel)';
+      providerSel.appendChild(gemOpt);
+      providerSel.value = Array.from(providerSel.options).some((o) => o.value === currentVal) ? currentVal : 'unified';
+    }
+
+    const dl = $('unified-models-list');
+    if (dl) {
+      dl.innerHTML = '';
+      for (const m of models) {
+        const opt = document.createElement('option');
+        opt.value = m;
+        dl.appendChild(opt);
+      }
+      if (models.length && (!els.model.value || els.model.value === 'gemini-2.5-flash')) {
+        els.model.value = models[0];
+      }
+    }
+  }
+
   $('test-unified-key')?.addEventListener('click', async () => {
     const key = els.unifiedApiKey.value.trim();
     const baseUrl = els.unifiedApiUrl.value.trim() || 'http://127.0.0.1:3000';
@@ -897,6 +942,9 @@ function bind() {
       const res = await api.testApiKey({ provider: 'unified', key, baseUrl });
       msg.textContent = res.message || (res.ok ? 'Clé unifiée valide.' : 'Échec du test.');
       msg.className = res.ok ? 'msg ok' : 'msg err';
+      if (res.ok) {
+        populateUnifiedEngines(res.providers || [], res.models || []);
+      }
     } catch (e) {
       msg.textContent = e?.message || 'Routeur unifié injoignable (lancez sarra2/free-voice-api/start.bat).';
       msg.className = 'msg err';

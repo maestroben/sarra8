@@ -33,10 +33,24 @@ async function testUnifiedKey({ apiKey, baseUrl } = {}) {
     };
   }
   const list = Array.isArray(data?.providers) ? data.providers : (Array.isArray(data?.data) ? data.data : []);
+  let models = [];
+  try {
+    const mRes = await fetch(`${base}/v1/models`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(6000),
+    });
+    if (mRes.ok) {
+      const mData = await mRes.json().catch(() => ({}));
+      const rawModels = Array.isArray(mData?.data) ? mData.data : (Array.isArray(mData?.models) ? mData.models : []);
+      models = rawModels.map((m) => (typeof m === 'string' ? m : (m?.id || m?.name || ''))).filter(Boolean);
+    }
+  } catch { /* optionnel */ }
   return {
     ok: true,
     providers: list,
-    message: `Clé unifiée valide (${list.length} fournisseur(s) sur ${base}).`,
+    models,
+    message: `Clé unifiée valide (${list.length} fournisseur(s), ${models.length} modèle(s) sur ${base}).`,
   };
 }
 
