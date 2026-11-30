@@ -269,7 +269,10 @@
 
   <!-- Moteur IA -->
   <section class="card">
-    <h2>Moteur de raisonnement &amp; voix</h2>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+      <h2 style="margin:0;">Moteur de raisonnement &amp; voix</h2>
+      <button type="button" class="btn primary" id="open-free-voice-api-btn" title="Ouvrir le tableau de bord Free-Voice-API (clés fournisseurs, modèles, quotas)">⚡ Free-Voice-API</button>
+    </div>
     <p class="hint">La Clé API Unifiée pilote automatiquement toutes les IA (voix &amp; raisonnement) attachées sur votre routeur /v1.</p>
     <div class="grid two">
       <label class="field">
@@ -959,6 +962,15 @@ function bind() {
       pre.scrollTop = pre.scrollHeight;
     }
   }
+
+  $('open-free-voice-api-btn')?.addEventListener('click', async () => {
+    const baseUrl = (els.unifiedApiUrl && els.unifiedApiUrl.value.trim()) || 'http://127.0.0.1:3000';
+    if (api && typeof api.openExternalUrl === 'function') {
+      await api.openExternalUrl(baseUrl);
+    } else {
+      window.open(baseUrl, '_blank');
+    }
+  });
 
   $('test-model-log-btn')?.addEventListener('click', () => {
     const box = $('test-model-log-box');

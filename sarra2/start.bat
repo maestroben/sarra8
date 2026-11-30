@@ -20,12 +20,10 @@ goto help
 :desktop
 where node >nul 2>nul
 if errorlevel 1 goto missing_node
-if exist "%~dp0free-voice-api\start.bat" (
-  echo Starting Free-Voice-API unified router...
-  start "Sarra - Free-Voice-API (3000)" /D "%~dp0free-voice-api" cmd /c "%~dp0free-voice-api\start.bat"
-  timeout /t 2 /nobreak >nul
+if exist "%~dp0free-voice-api\launch-silent.vbs" (
+  start "" wscript.exe //NoLogo "%~dp0free-voice-api\launch-silent.vbs"
+  timeout /t 1 /nobreak >nul
 )
-echo Starting Sarra desktop overlay (avatar + settings)...
 start "" wscript.exe //NoLogo "%~dp0desktop\launch.vbs"
 exit /b 0
 

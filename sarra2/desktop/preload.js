@@ -88,6 +88,9 @@ const sarraDesktop = {
   appendModelTestLog(line) {
     return ipcRenderer.invoke('log:append-model-test', line);
   },
+  openExternalUrl(url) {
+    return ipcRenderer.invoke('shell:open-external', url);
+  },
 
   /* --- IA --- */
   generateResponse(payload) {
