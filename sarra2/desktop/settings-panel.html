@@ -285,8 +285,19 @@
             <option value="auto">auto (Failover automatique)</option>
           </select>
           <button type="button" class="btn" id="test-model-btn" title="Tester la voix du modèle sélectionné">Tester le modèle</button>
+          <button type="button" class="btn" id="test-model-log-btn" title="Afficher/masquer le journal détaillé des tests">Log</button>
         </div>
         <div class="hint" id="test-model-msg"></div>
+        <div id="test-model-log-box" style="display:none;margin-top:8px;background:rgba(15,23,42,.92);color:#e2e8f0;border:1px solid rgba(148,163,184,.35);border-radius:8px;padding:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px;">
+            <span style="font-size:11px;font-weight:600;color:#93c5fd;">Journal de diagnostic des tests de modèle</span>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="btn" id="copy-model-log-btn" style="padding:2px 8px;font-size:11px;">Copier</button>
+              <button type="button" class="btn" id="clear-model-log-btn" style="padding:2px 8px;font-size:11px;">Effacer</button>
+            </div>
+          </div>
+          <pre id="test-model-log-content" style="margin:0;max-height:180px;overflow:auto;font-size:11px;line-height:1.4;white-space:pre-wrap;word-break:break-word;user-select:text;">(Aucun test exécuté pour le moment.)</pre>
+        </div>
       </label>
     </div>
     <label class="field" id="field-unifiedApiKey" style="margin-top:11px">
@@ -934,6 +945,32 @@ function bind() {
     }
   }
 
+  const modelTestLogs = [];
+  function appendModelLog(entry) {
+    const ts = new Date().toLocaleTimeString('fr-FR', { hour12: false });
+    modelTestLogs.push(`[${ts}] ${entry}`);
+    const pre = $('test-model-log-content');
+    if (pre) {
+      pre.textContent = modelTestLogs.join('\n\n');
+      pre.scrollTop = pre.scrollHeight;
+    }
+  }
+
+  $('test-model-log-btn')?.addEventListener('click', () => {
+    const box = $('test-model-log-box');
+    if (!box) return;
+    box.style.display = box.style.display === 'none' ? 'block' : 'none';
+  });
+  $('copy-model-log-btn')?.addEventListener('click', async () => {
+    const text = modelTestLogs.join('\n\n') || '(vide)';
+    try { await navigator.clipboard.writeText(text); } catch { /* noop */ }
+  });
+  $('clear-model-log-btn')?.addEventListener('click', () => {
+    modelTestLogs.length = 0;
+    const pre = $('test-model-log-content');
+    if (pre) pre.textContent = '(Journal effacé.)';
+  });
+
   $('test-model-btn')?.addEventListener('click', async () => {
     const btn = $('test-model-btn');
     const msg = $('test-model-msg');
@@ -943,6 +980,7 @@ function bind() {
     if (!key) {
       msg.className = 'hint err';
       msg.textContent = 'Renseignez d’abord votre Clé API Unifiée (fva_live_…).';
+      appendModelLog(`ERREUR: Clé API Unifiée absente (modèle=${selectedModel}, url=${baseUrl})`);
       return;
     }
     btn.disabled = true;
@@ -961,20 +999,34 @@ function bind() {
         const modeLabel = r.routerMode === 'demo' ? 'mode démo (clé fournisseur manquante)' : 'mode LIVE';
         msg.className = r.routerMode === 'demo' ? 'hint' : 'hint ok';
         msg.textContent = `✅ OK en ${ms} ms — fournisseur : ${r.providerUsed || 'unified'} (${modeLabel}). Lecture audio…`;
+        appendModelLog(
+          `OK (${ms} ms) | modèle=${selectedModel} | url=${baseUrl}/v1/audio/speech\n` +
+          `  HTTP=${r.statusCode || 200} | providerUsed=${r.providerUsed || '?'} | modelUsed=${r.modelUsed || '?'} | routerMode=${r.routerMode || '?'} | mime=${r.mimeType || '?'} | bytes=${r.bytes || '?'}`
+        );
         const bytes = Uint8Array.from(atob(r.audioBase64), (c) => c.charCodeAt(0));
         const blob = new Blob([bytes], { type: r.mimeType || 'audio/mpeg' });
         const url = URL.createObjectURL(blob);
         const audio = new Audio(url);
         audio.onended = () => URL.revokeObjectURL(url);
         audio.onerror = () => URL.revokeObjectURL(url);
-        audio.play().catch(() => URL.revokeObjectURL(url));
+        audio.play().catch((playErr) => {
+          appendModelLog(`AUDIO PLAY ERROR: ${playErr && playErr.message ? playErr.message : String(playErr)}`);
+          URL.revokeObjectURL(url);
+        });
       } else {
         msg.className = 'hint err';
         msg.textContent = `❌ Échec (${ms} ms) : ${(r && r.error) || 'Aucune réponse audio.'}`;
+        appendModelLog(
+          `ÉCHEC (${ms} ms) | modèle=${selectedModel} | url=${baseUrl}/v1/audio/speech\n` +
+          `  HTTP=${r?.statusCode || '?'} | providerUsed=${r?.providerUsed || '?'} | routerMode=${r?.routerMode || '?'}\n` +
+          `  error=${r?.error || 'Aucune réponse'}\n` +
+          (r?.rawError ? `  raw=${r.rawError}` : '')
+        );
       }
     } catch (e) {
       msg.className = 'hint err';
       msg.textContent = `❌ Erreur : ${e && e.message ? e.message : String(e)}`;
+      appendModelLog(`EXCEPTION | modèle=${selectedModel} | url=${baseUrl}\n  ${e && e.stack ? e.stack : String(e)}`);
     } finally {
       btn.disabled = false;
     }

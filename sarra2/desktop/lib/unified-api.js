@@ -81,14 +81,23 @@ async function synthesizeSpeech({ apiKey, baseUrl, text, voice, model } = {}) {
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
-    return { ok: false, error: `Unified TTS HTTP ${res.status}: ${errText.slice(0, 180)}` };
+    return {
+      ok: false,
+      statusCode: res.status,
+      providerUsed: res.headers.get('x-provider-used') || '',
+      routerMode: res.headers.get('x-router-mode') || '',
+      rawError: errText.slice(0, 600),
+      error: `Unified TTS HTTP ${res.status}: ${errText.slice(0, 240)}`,
+    };
   }
 
   const buf = Buffer.from(await res.arrayBuffer());
-  if (!buf.length) return { ok: false, error: 'Audio vide reçu du routeur unifié.' };
+  if (!buf.length) return { ok: false, statusCode: res.status, error: 'Audio vide reçu du routeur unifié.' };
 
   return {
     ok: true,
+    statusCode: res.status,
+    bytes: buf.length,
     audioBase64: buf.toString('base64'),
     mimeType: res.headers.get('content-type') || 'audio/mpeg',
     providerUsed: res.headers.get('x-provider-used') || 'unified',
