@@ -481,6 +481,42 @@ const server = http.createServer(async (req, res) => {
       return routeSpeech(res, body, query, allowedIdsFor(appKeyRecord));
     }
 
+    if (pathname === "/v1/audio/transcriptions" && method === "POST") {
+      const body = await readBody(req);
+      const audioBase64 = String(body?.audioBase64 || "").trim();
+      const mimeType = String(body?.mimeType || "audio/webm").split(";")[0].trim() || "audio/webm";
+      if (!audioBase64) return json(res, 400, { error: { message: "Champ « audioBase64 » requis." } });
+      const aiStudioKey = store.revealKey("google-ai-studio");
+      if (!aiStudioKey) {
+        return json(res, 402, { error: { message: "Clé Google AI Studio requise dans Free-Voice-API pour la transcription micro." } });
+      }
+      try {
+        const gRes = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", {
+          method: "POST",
+          headers: { "x-goog-api-key": aiStudioKey, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{
+              role: "user",
+              parts: [
+                { text: "Transcris exactement ce qui est dit dans cet audio en français. Renvoie uniquement la transcription brute, sans guillemets, sans commentaire. Si aucun mot intelligible n'est prononcé, renvoie une chaîne vide." },
+                { inlineData: { mimeType, data: audioBase64 } },
+              ],
+            }],
+            generationConfig: { temperature: 0.0 },
+          }),
+          signal: AbortSignal.timeout(20000),
+        });
+        const gData = await gRes.json().catch(() => ({}));
+        if (!gRes.ok) {
+          return json(res, gRes.status, { error: { message: gData?.error?.message || `HTTP ${gRes.status}` } });
+        }
+        const text = (gData?.candidates?.[0]?.content?.parts || []).map((pt) => pt.text || "").join("").trim();
+        return json(res, 200, { ok: true, text });
+      } catch (e) {
+        return json(res, 502, { error: { message: e && e.message ? e.message : String(e) } });
+      }
+    }
+
     if (pathname === "/v1/chat/completions" && method === "POST") {
       const body = await readBody(req);
       const msgs = Array.isArray(body?.messages) ? body.messages : [];

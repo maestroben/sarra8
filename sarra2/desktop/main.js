@@ -886,6 +886,29 @@ function registerIpc() {
     }
   });
 
+  ipcMain.handle('stt:transcribe', async (event, payload = {}) => {
+    const unifiedKey = String(payload.apiKey || store.state.unifiedApiKey || '').trim();
+    if (!unifiedKey) return { ok: false, error: 'Clé API unifiée absente.' };
+    const base = unifiedApi.normalizeBaseUrl(payload.baseUrl || store.state.unifiedApiUrl);
+    try {
+      const res = await fetch(`${base}/v1/audio/transcriptions`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${unifiedKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          audioBase64: payload.audioBase64 || '',
+          mimeType: payload.mimeType || 'audio/webm',
+          language: payload.language || 'fr',
+        }),
+        signal: AbortSignal.timeout(22000),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { ok: false, error: data?.error?.message || `HTTP ${res.status}` };
+      return { ok: true, text: String(data?.text || '').trim() };
+    } catch (err) {
+      return { ok: false, error: err && err.message ? err.message : String(err) };
+    }
+  });
+
   ipcMain.handle('tts:audio', async (event, payload = {}) => {
     const unifiedKey = String(payload.apiKey || store.state.unifiedApiKey || '').trim();
     if (unifiedKey) {

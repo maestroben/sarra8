@@ -85,6 +85,9 @@ const sarraDesktop = {
   ttsAudio(payload) {
     return ipcRenderer.invoke('tts:audio', payload || {});
   },
+  sttTranscribe(payload) {
+    return ipcRenderer.invoke('stt:transcribe', payload || {});
+  },
   appendModelTestLog(line) {
     return ipcRenderer.invoke('log:append-model-test', line);
   },
@@ -313,6 +316,7 @@ const sarra8 = {
   generateResponse: (payload) => ipcRenderer.invoke('ai:generate', payload || {}),
   testApiKey: (payload) => ipcRenderer.invoke('ai:test-key', payload || {}),
   ttsAudio: (payload) => ipcRenderer.invoke('tts:audio', payload || {}),
+  sttTranscribe: (payload) => ipcRenderer.invoke('stt:transcribe', payload || {}),
   appendModelTestLog: (line) => ipcRenderer.invoke('log:append-model-test', line),
   openExternalUrl: (url) => ipcRenderer.invoke('shell:open-external', url),
   liveStatus: () => ipcRenderer.invoke('live:status'),
