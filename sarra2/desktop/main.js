@@ -657,7 +657,7 @@ function runOnboardingIfNeeded() {
   return true;
 }
 
-const PATCHABLE_SCALARS = ['avatarName', 'userName', 'geminiApiKey', 'coreDirectives', 'onboardingCompleted'];
+const PATCHABLE_SCALARS = ['avatarName', 'userName', 'geminiApiKey', 'unifiedApiKey', 'unifiedApiUrl', 'coreDirectives', 'onboardingCompleted'];
 const PATCHABLE_OBJECTS = {
   engines: ['reasoning', 'voice', 'model', 'voiceName', 'temperature', 'maxOutputTokens', 'contextExchanges'],
   avatar: ['x', 'y', 'width', 'height', 'opacity', 'micEnabled', 'clickThroughDefault', 'body'],
@@ -671,7 +671,7 @@ function sanitizePatch(raw) {
 
   for (const key of PATCHABLE_SCALARS) {
     if (raw[key] === true || raw[key] === false) out[key] = raw[key];
-    else if (raw[key] != null) out[key] = String(raw[key]).slice(0, 12000);
+    else if (raw[key] != null) out[key] = String(raw[key]).slice(0, 30000);
   }
   for (const [key, fields] of Object.entries(PATCHABLE_OBJECTS)) {
     if (!raw[key] || typeof raw[key] !== 'object') continue;

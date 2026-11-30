@@ -270,14 +270,12 @@
   <!-- Moteur IA -->
   <section class="card">
     <h2>Moteur de raisonnement &amp; voix</h2>
-    <p class="hint">La Clé API Unifiée pilote automatiquement les fournisseurs et modèles attachés (/v1). Gemini reste disponible en secours optionnel.</p>
+    <p class="hint">La Clé API Unifiée pilote automatiquement toutes les IA (voix &amp; raisonnement) attachées sur votre routeur /v1.</p>
     <div class="grid two">
       <label class="field">
         <span>Moteur</span>
         <select id="provider">
           <option value="unified" selected>Clé API Unifiée (Auto / Failover)</option>
-          <option value="gemini">Google Gemini (secours)</option>
-          <option value="groq">Groq (llama-3.3-70b)</option>
         </select>
       </label>
       <label class="field">
@@ -300,15 +298,15 @@
     </label>
     <div class="msg" id="unified-key-msg">Une seule clé (fva_live_…) pour 16 IA vocales gratuites avec failover automatique et raisonnement /v1.</div>
 
-    <label class="field" id="field-geminiApiKey" style="margin-top:14px">
-      <span>Clé API Gemini (optionnelle — secours uniquement)</span>
+    <label class="field" id="field-geminiApiKey" style="display:none">
+      <span>Clé API Gemini</span>
       <div class="row">
         <input type="password" id="geminiApiKey" autocomplete="off" spellcheck="false" placeholder="AIza…" style="flex:1" />
         <button type="button" class="small ghost" id="toggle-key">Afficher</button>
         <button type="button" class="small" id="test-key">Tester</button>
       </div>
     </label>
-    <div class="msg" id="key-msg">La clé est stockée en clair dans state.json ; utilisez une clé dédiée.</div>
+    <div class="msg" id="key-msg" style="display:none"></div>
     <div class="grid two" style="margin-top:11px">
       <label class="field">
         <span>Température</span>
@@ -906,10 +904,6 @@ function bind() {
         opt.textContent = `${label} (Clé unifiée)`;
         providerSel.appendChild(opt);
       }
-      const gemOpt = document.createElement('option');
-      gemOpt.value = 'gemini';
-      gemOpt.textContent = 'Google Gemini (secours optionnel)';
-      providerSel.appendChild(gemOpt);
       providerSel.value = Array.from(providerSel.options).some((o) => o.value === currentVal) ? currentVal : 'unified';
     }
 
