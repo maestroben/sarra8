@@ -312,6 +312,9 @@ const sarra8 = {
   /* IA */
   generateResponse: (payload) => ipcRenderer.invoke('ai:generate', payload || {}),
   testApiKey: (payload) => ipcRenderer.invoke('ai:test-key', payload || {}),
+  ttsAudio: (payload) => ipcRenderer.invoke('tts:audio', payload || {}),
+  appendModelTestLog: (line) => ipcRenderer.invoke('log:append-model-test', line),
+  openExternalUrl: (url) => ipcRenderer.invoke('shell:open-external', url),
   liveStatus: () => ipcRenderer.invoke('live:status'),
 
   /* Module Screen Vision (ON/OFF) */
