@@ -2768,13 +2768,78 @@ function stopLiveConversation(message){
  if(live.explicitEmotionTimer){clearTimeout(live.explicitEmotionTimer);live.explicitEmotionTimer=null}
  if(wasRunning||message)setVoiceAssistantState('idle',message||'Conversation terminée.');
 }
+let unifiedVoiceRec=null,unifiedVoiceActive=false,unifiedVoiceBusy=false;
+function stopUnifiedVoiceConversation(msg){
+ unifiedVoiceActive=false;unifiedVoiceBusy=false;
+ if(unifiedVoiceRec){try{unifiedVoiceRec.onend=null;unifiedVoiceRec.stop()}catch(_e){}unifiedVoiceRec=null}
+ voiceAssistant.enabled=false;
+ setVoiceAssistantState('idle',msg||'Conversation vocale unifiée arrêtée.');
+}
+async function startUnifiedVoiceConversation(){
+ if(unifiedVoiceActive){stopUnifiedVoiceConversation();return}
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR){setVoiceAssistantState('idle','Reconnaissance vocale (SpeechRecognition) indisponible.');return}
+ unifiedVoiceActive=true;unifiedVoiceBusy=false;voiceAssistant.enabled=true;
+ setVoiceAssistantState('listening','🎙️ Écoute active (Clé API Unifiée)…');
+ const rec=new SR();
+ rec.lang='fr-FR';rec.continuous=true;rec.interimResults=false;
+ unifiedVoiceRec=rec;
+ rec.onresult=async(ev)=>{
+  if(!unifiedVoiceActive||unifiedVoiceBusy)return;
+  const last=ev.results[ev.results.length-1];
+  if(!last||!last.isFinal)return;
+  const text=String(last[0]?.transcript||'').trim();
+  if(text.length<2)return;
+  unifiedVoiceBusy=true;
+  setVoiceAssistantState('thinking','Réflexion…');
+  try{
+   const res=await DESKTOP.generateResponse({prompt:text,provider:'unified'});
+   const reply=(res&&res.ok&&res.text)?res.text:(res&&res.error?`Erreur : ${res.error}`:'');
+   if(reply){
+    setVoiceAssistantState('speaking','Sarra parle (Voix Unifiée)…');
+    let played=false;
+    if(DESKTOP&&typeof DESKTOP.ttsAudio==='function'){
+     try{
+      const ttsRes=await DESKTOP.ttsAudio({text:reply});
+      if(ttsRes&&ttsRes.ok&&ttsRes.audioBase64){
+       const bytes=Uint8Array.from(atob(ttsRes.audioBase64),c=>c.charCodeAt(0));
+       const blob=new Blob([bytes],{type:ttsRes.mimeType||'audio/mpeg'});
+       const url=URL.createObjectURL(blob);
+       const audio=new Audio(url);
+       await new Promise((resolve)=>{
+        audio.onended=()=>{URL.revokeObjectURL(url);resolve()};
+        audio.onerror=()=>{URL.revokeObjectURL(url);resolve()};
+        audio.play().catch(()=>{URL.revokeObjectURL(url);resolve()});
+       });
+       played=true;
+      }
+     }catch(_e){}
+    }
+    if(!played&&typeof speak==='function'){try{await speak(reply)}catch(_e){}}
+   }
+  }catch(err){
+   console.warn('[UnifiedVoice]',err);
+  }finally{
+   unifiedVoiceBusy=false;
+   if(unifiedVoiceActive)setVoiceAssistantState('listening','🎙️ Écoute active (Clé API Unifiée)…');
+  }
+ };
+ rec.onerror=(e)=>{
+  if(e&&e.error==='not-allowed')stopUnifiedVoiceConversation('Micro refusé.');
+ };
+ rec.onend=()=>{
+  if(unifiedVoiceActive){try{rec.start()}catch(_e){}}
+ };
+ try{rec.start()}catch(e){stopUnifiedVoiceConversation('Impossible de démarrer le micro.')}
+}
 async function startLiveConversation(){
- if(aiEngine()==='ollama'||aiEngine()==='unified'){await startLocalVoiceConversation();return}
+ if(aiEngine()==='ollama'){await startLocalVoiceConversation();return}
+ if(aiEngine()==='unified'){await startUnifiedVoiceConversation();return}
  if(DESKTOP&&typeof DESKTOP.getState==='function'){
   try{
    const st=await DESKTOP.getState();
    if(st&&(st.unifiedApiKey||(st.engines&&st.engines.reasoning==='unified'))){
-    await startLocalVoiceConversation();
+    await startUnifiedVoiceConversation();
     return;
    }
   }catch(_e){}
