@@ -446,6 +446,19 @@ function createSettingsWindow() {
   settingsWindow.setAlwaysOnTop(true, 'floating');
   settingsWindow.loadURL(shellUrl('settings'));
 
+  // Menu contextuel clic droit (Couper / Copier / Coller / Tout sélectionner) dans tous les champs de saisie
+  settingsWindow.webContents.on('context-menu', (event, params) => {
+    if (!params.isEditable && !params.selectionText) return;
+    const menu = Menu.buildFromTemplate([
+      { label: 'Couper', role: 'cut', enabled: params.editFlags.canCut },
+      { label: 'Copier', role: 'copy', enabled: params.editFlags.canCopy },
+      { label: 'Coller', role: 'paste', enabled: params.editFlags.canPaste },
+      { type: 'separator' },
+      { label: 'Tout sélectionner', role: 'selectAll', enabled: params.editFlags.canSelectAll }
+    ]);
+    menu.popup({ window: settingsWindow });
+  });
+
   // Fermer = cacher : Sarra continue de vivre dans la fenêtre avatar.
   settingsWindow.on('close', (event) => {
     if (isQuitting) return;
