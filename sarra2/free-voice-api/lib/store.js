@@ -4,12 +4,31 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 
-const DATA_DIR = path.join(__dirname, "..", "data");
+const os = require("os");
+
+const REPO_DATA_DIR = path.join(__dirname, "..", "data");
+const PERSISTENT_DATA_DIR = process.env.FVA_DATA_DIR
+  || (process.platform === "win32" && process.env.APPDATA
+    ? path.join(process.env.APPDATA, "Sarra-Free-Voice-API")
+    : path.join(os.homedir(), ".sarra-free-voice-api"));
+const DATA_DIR = PERSISTENT_DATA_DIR;
 const KEYS_FILE = path.join(DATA_DIR, "keys.json");
 const APPKEYS_FILE = path.join(DATA_DIR, "appkeys.json");
 const USAGE_FILE = path.join(DATA_DIR, "usage.json");
 const SECRET_FILE = path.join(DATA_DIR, ".secret");
-const PROVIDERS_FILE = path.join(DATA_DIR, "providers.json");
+const PROVIDERS_FILE = path.join(REPO_DATA_DIR, "providers.json");
+
+function migrateLegacyDataOnce() {
+  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+  for (const name of [".secret", "keys.json", "appkeys.json", "usage.json"]) {
+    const src = path.join(REPO_DATA_DIR, name);
+    const dst = path.join(DATA_DIR, name);
+    if (fs.existsSync(src) && !fs.existsSync(dst)) {
+      try { fs.copyFileSync(src, dst); } catch { /* noop */ }
+    }
+  }
+}
+migrateLegacyDataOnce();
 
 function ensureDataDir() {
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -223,7 +242,19 @@ function verifyAppKey(token) {
   return null;
 }
 
+function ensureDefaultAppKey() {
+  const all = loadJSON(APPKEYS_FILE, []);
+  for (const rec of all) {
+    try {
+      const plain = decrypt(rec.encrypted);
+      if (plain) return { record: publicAppKey(rec), key: plain };
+    } catch { /* clé illisible, on continue */ }
+  }
+  return createAppKey("Sarra Desktop (Auto)", "all");
+}
+
 module.exports = {
+  DATA_DIR,
   monthKey,
   getCatalog,
   getKeys,
@@ -237,6 +268,7 @@ module.exports = {
   resetUsage,
   listAppKeys,
   createAppKey,
+  ensureDefaultAppKey,
   findAppKey,
   revealAppKey,
   deleteAppKey,

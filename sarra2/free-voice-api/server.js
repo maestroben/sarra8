@@ -317,7 +317,23 @@ const server = http.createServer(async (req, res) => {
 
   try {
     /* ---- API applicative ---- */
-    if (pathname === "/api/health") return json(res, 200, { ok: true, uptime: process.uptime() });
+    if (pathname === "/api/health") return json(res, 200, { ok: true, uptime: process.uptime(), dataDir: store.DATA_DIR });
+
+    if (pathname === "/api/auto-key" && method === "GET") {
+      const { record, key } = store.ensureDefaultAppKey();
+      const catalog = store.getCatalog();
+      const ks = store.keysStatus();
+      const activeProviders = (catalog.providers || []).filter((p) => ks[p.id]?.configured);
+      const models = activeProviders.flatMap((p) => (p.models || []).map((m) => (typeof m === "string" ? m : m.id || m.name)).filter(Boolean));
+      return json(res, 200, {
+        ok: true,
+        key,
+        record,
+        baseUrl: `http://127.0.0.1:${PORT}`,
+        providers: activeProviders.map((p) => ({ id: p.id, name: p.name })),
+        models: [...new Set(models)],
+      });
+    }
 
     if (pathname === "/api/overview" && method === "GET") {
       return json(res, 200, overview(store.getCatalog()));
@@ -502,7 +518,10 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
+  const auto = store.ensureDefaultAppKey();
   console.log(`✅ Free-IA-vocales-Apis démarré sur http://${HOST}:${PORT}`);
+  console.log(`   Données   : ${store.DATA_DIR}`);
+  console.log(`   Clé auto  : ${auto.record.masked} (${auto.record.name})`);
   console.log(`   Dashboard : http://localhost:${PORT}/`);
   console.log(`   Endpoint  : POST http://localhost:${PORT}/v1/audio/speech`);
 });

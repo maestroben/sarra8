@@ -1197,6 +1197,27 @@ function registerIpc() {
     return isSettings ? store.state : store.redacted();
   };
 
+  /* ---------------- Auto-sync Clé API Unifiée depuis free-voice-api (127.0.0.1:3000) ---------------- */
+  async function syncUnifiedKeyFromRouter() {
+    try {
+      const base = unifiedApi.normalizeBaseUrl(store.state.unifiedApiUrl);
+      const res = await fetch(`${base}/api/auto-key`, { signal: AbortSignal.timeout(2500) });
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
+      if (data && data.ok && data.key && data.key !== store.state.unifiedApiKey) {
+        store.patch({
+          unifiedApiKey: data.key,
+          unifiedApiUrl: data.baseUrl || base,
+          engines: { reasoning: 'unified', voice: 'unified' }
+        });
+        console.log(`[unified-api] 🔐 Clé API unifiée synchronisée automatiquement depuis ${base} (${(data.providers || []).length} IA actives)`);
+        broadcast('state:updated', store.redacted());
+      }
+    } catch { /* free-voice-api pas encore démarré */ }
+  }
+  void syncUnifiedKeyFromRouter();
+  setTimeout(() => { void syncUnifiedKeyFromRouter(); }, 3500);
+
   ipcMain.handle('state:get', (event) => fullStateFor(event));
 
   ipcMain.handle('state:save', (event, patch) => {
