@@ -39,6 +39,36 @@
 
 ---
 
+## 1 bis. Architecture Modulaire `sarra2/` (Version Recommandée — Audio/Lipsync/Émotions + Clé Unifiée)
+
+```
+┌───────────────────────────────────────────────────────────────────┐
+│  sarra2/ (Socle stable : VRM 1.0 + headaudio lipsync + émotions)  │
+│  ├─ desktop/main.js + preload.js + settings-panel.html            │
+│  │   ├─ Clé API Unifiée (fva_live_…, URL http://127.0.0.1:3000)   │
+│  │   │   • Remplace Gemini dans le panneau de configuration       │
+│  │   │   • Liste dynamique des API (/v1/providers) & modèles      │
+│  │   │   • Menu contextuel clic droit Couper/Copier/Coller        │
+│  │   ├─ lib/unified-api.js  → /v1/audio/speech & /v1/chat         │
+│  │   ├─ lib/screen-vision.js → Module vision écran ON/OFF         │
+│  │   └─ lib/type-text.js    → Saisie clavier au curseur actif     │
+│  ├─ Sarra — avatar VRM & lipsync avancé.html                      │
+│  │   └─ startUnifiedVoiceConversation() (Micro -> IA -> TTS /v1)  │
+│  └─ free-voice-api/ (Routeur unifié port 3000, 16 IA vocales)     │
+│      • ElevenLabs, Fish Audio, Hume AI, Cartesia, Deepgram...     │
+│      • Lancé automatiquement par sarra2/start.bat                 │
+└───────────────────────────────────────────────────────────────────┘
+```
+
+### Démarrage `sarra2/` (`sarra2/start.bat`)
+1. Lance automatiquement `sarra2/free-voice-api/start.bat` (routeur unifié `/v1` sur `http://127.0.0.1:3000`).
+2. Lance l'overlay Electron `sarra2/desktop/launch.vbs` (avatar VRM + panneau de configuration `Ctrl+Shift+K`).
+3. Commandes vocales intégrées :
+   - **« Écris ... » / « Tape ... »** → colle le texte avec accents FR dans le champ où se trouve le curseur (`type-text.js`).
+   - **« Qu'est-ce que tu vois sur mon écran ? »** → capture et analyse à la demande (`screen-vision.js`).
+
+---
+
 ## 2. État Actuel — Fonctionnalités opérationnelles
 
 | Domaine | État | Détail |
