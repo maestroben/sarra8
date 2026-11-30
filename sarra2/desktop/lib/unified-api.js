@@ -65,7 +65,7 @@ async function synthesizeSpeech({ apiKey, baseUrl, text, voice, model } = {}) {
   if (!input) return { ok: false, error: 'Texte vide.' };
   const base = normalizeBaseUrl(baseUrl);
 
-  const res = await fetch(`${base}/v1/audio/speech`, {
+  const res = await fetch(`${base}/v1/audio/speech?demo=0`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${key}`,

@@ -270,12 +270,15 @@ async function routeSpeech(res, body, query, allowedIds = null) {
     });
   }
   const wav = generateDemoWav(text);
+  const errorSummary = attempts.map((a) => `${a.provider} (${a.status || "err"}): ${String(a.error || "").replace(/[\r\n]+/g, " ").slice(0, 160)}`).join(" | ");
   res.writeHead(200, {
     "Content-Type": "audio/wav",
     "Content-Length": wav.length,
     "X-Router-Mode": "demo-fallback",
     "X-Provider-Used": "demo",
     "X-Failed-Attempts": attempts.map((a) => `${a.provider}:${a.status || "err"}`).join(","),
+    "X-Failover-Errors": encodeURIComponent(errorSummary.slice(0, 900)),
+    "Access-Control-Expose-Headers": "*",
     "Access-Control-Allow-Origin": "*",
   });
   return res.end(wav);

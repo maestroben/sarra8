@@ -280,6 +280,8 @@ $("#btn-synth").addEventListener("click", async () => {
     characters: res.headers.get("X-Characters-Billed"),
     quotaRemaining: res.headers.get("X-Quota-Remaining"),
     failovers: res.headers.get("X-Failover-Count"),
+    failedAttempts: res.headers.get("X-Failed-Attempts"),
+    failoverErrors: res.headers.get("X-Failover-Errors") ? decodeURIComponent(res.headers.get("X-Failover-Errors")) : null,
     contentType: res.headers.get("Content-Type"),
   };
   if (res.ok && (headers.contentType || "").startsWith("audio/")) {
@@ -287,10 +289,17 @@ $("#btn-synth").addEventListener("click", async () => {
     const audio = $("#rt-audio");
     audio.src = URL.createObjectURL(blob);
     audio.style.display = "block";
-    showResult({ statut: "✅ Audio généré", ...headers,
-      note: headers.mode === "demo"
-        ? "Mode démonstration : aucune clé configurée, aucun quota consommé. Ajoutez une clé dans l'onglet « Clés API » pour une synthèse réelle."
-        : "Synthèse réelle — le quota du fournisseur a été débité." });
+    const isDemoFallback = headers.mode === "demo-fallback";
+    const isDemo = headers.mode === "demo";
+    showResult({
+      statut: isDemoFallback ? "⚠️ Échec fournisseur (repli démo)" : (isDemo ? "ℹ️ Mode démo" : "✅ Audio généré"),
+      ...headers,
+      note: isDemoFallback
+        ? "Le fournisseur a renvoyé une erreur (voir failoverErrors ci-dessus). Le son joué est un bip de démonstration."
+        : (isDemo
+          ? "Mode démonstration : aucune clé configurée, aucun quota consommé."
+          : "Synthèse réelle — le quota du fournisseur a été débité.")
+    });
   } else {
     showResult({ statut: "❌ Échec", ...headers, detail: await res.json().catch(() => ({})) });
     $("#rt-audio").style.display = "none";
