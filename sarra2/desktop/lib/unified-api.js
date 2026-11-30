@@ -32,7 +32,11 @@ async function testUnifiedKey({ apiKey, baseUrl } = {}) {
       message: data?.error?.message || data?.message || `HTTP ${res.status} sur ${base}/v1/providers`,
     };
   }
-  const list = Array.isArray(data?.providers) ? data.providers : (Array.isArray(data?.data) ? data.data : []);
+  const rawProviders = Array.isArray(data?.attached)
+    ? data.attached
+    : (Array.isArray(data?.providers) ? data.providers : (Array.isArray(data?.data) ? data.data : []));
+  const configuredProviders = rawProviders.filter((p) => p && (p.configured === undefined || p.configured === true));
+  const list = configuredProviders.length ? configuredProviders : rawProviders;
   let models = [];
   try {
     const mRes = await fetch(`${base}/v1/models`, {

@@ -2769,68 +2769,110 @@ function stopLiveConversation(message){
  if(wasRunning||message)setVoiceAssistantState('idle',message||'Conversation terminée.');
 }
 let unifiedVoiceRec=null,unifiedVoiceActive=false,unifiedVoiceBusy=false;
+async function speakViaUnifiedRouter(reply){
+ if(!reply)return;
+ setVoiceAssistantState('speaking','Sarra parle (Voix Unifiée)…');
+ let played=false;
+ if(DESKTOP&&typeof DESKTOP.ttsAudio==='function'){
+  try{
+   const ttsRes=await DESKTOP.ttsAudio({text:reply});
+   if(ttsRes&&ttsRes.ok&&ttsRes.audioBase64){
+    const bytes=Uint8Array.from(atob(ttsRes.audioBase64),c=>c.charCodeAt(0));
+    const blob=new Blob([bytes],{type:ttsRes.mimeType||'audio/mpeg'});
+    const url=URL.createObjectURL(blob);
+    const audio=new Audio(url);
+    await new Promise((resolve)=>{
+     audio.onended=()=>{URL.revokeObjectURL(url);resolve()};
+     audio.onerror=()=>{URL.revokeObjectURL(url);resolve()};
+     audio.play().catch(()=>{URL.revokeObjectURL(url);resolve()});
+    });
+    played=true;
+   }
+  }catch(_e){}
+ }
+ if(!played&&typeof speak==='function'){try{await speak(reply)}catch(_e){}}
+}
+async function handleUnifiedUserText(text){
+ const clean=String(text||'').trim();
+ if(clean.length<1||unifiedVoiceBusy)return;
+ unifiedVoiceBusy=true;
+ setVoiceAssistantState('thinking','Réflexion…');
+ try{
+  const res=await DESKTOP.generateResponse({prompt:clean,provider:'unified'});
+  const reply=(res&&res.ok&&res.text)?res.text:(res&&res.error?`Erreur : ${res.error}`:'');
+  if(reply)await speakViaUnifiedRouter(reply);
+ }catch(err){
+  console.warn('[UnifiedVoice]',err);
+ }finally{
+  unifiedVoiceBusy=false;
+  if(unifiedVoiceActive)setVoiceAssistantState('listening','🎙️ Écoute active (Clé API Unifiée)…');
+ }
+}
+function ensureUnifiedPromptBar(){
+ let bar=document.getElementById('unified-prompt-bar');
+ if(bar){bar.style.display='flex';return bar}
+ bar=document.createElement('div');
+ bar.id='unified-prompt-bar';
+ bar.style.cssText='position:fixed;left:50%;bottom:88px;transform:translateX(-50%);z-index:9999;display:flex;gap:6px;background:rgba(15,23,42,.92);padding:6px 8px;border-radius:999px;border:1px solid rgba(148,163,184,.35);box-shadow:0 8px 24px rgba(0,0,0,.35);';
+ const inp=document.createElement('input');
+ inp.type='text';
+ inp.placeholder='Parle ou écris à Sarra…';
+ inp.style.cssText='width:220px;background:transparent;border:none;outline:none;color:#fff;font-size:13px;padding:4px 8px;';
+ const btn=document.createElement('button');
+ btn.textContent='Envoyer';
+ btn.style.cssText='background:#2563eb;color:#fff;border:none;border-radius:999px;padding:5px 12px;font-size:12px;cursor:pointer;';
+ const send=()=>{const v=inp.value.trim();if(!v)return;inp.value='';void handleUnifiedUserText(v)};
+ btn.onclick=send;
+ inp.onkeydown=(e)=>{if(e.key==='Enter')send()};
+ bar.appendChild(inp);bar.appendChild(btn);
+ document.body.appendChild(bar);
+ setTimeout(()=>inp.focus(),50);
+ return bar;
+}
 function stopUnifiedVoiceConversation(msg){
- unifiedVoiceActive=false;unifiedVoiceBusy=false;
+ unifiedVoiceActive=false;
+ unifiedVoiceBusy=false;
  if(unifiedVoiceRec){try{unifiedVoiceRec.onend=null;unifiedVoiceRec.stop()}catch(_e){}unifiedVoiceRec=null}
+ const bar=document.getElementById('unified-prompt-bar');
+ if(bar)bar.style.display='none';
  voiceAssistant.enabled=false;
  setVoiceAssistantState('idle',msg||'Conversation vocale unifiée arrêtée.');
 }
 async function startUnifiedVoiceConversation(){
  if(unifiedVoiceActive){stopUnifiedVoiceConversation();return}
- const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
- if(!SR){setVoiceAssistantState('idle','Reconnaissance vocale (SpeechRecognition) indisponible.');return}
  unifiedVoiceActive=true;unifiedVoiceBusy=false;voiceAssistant.enabled=true;
  setVoiceAssistantState('listening','🎙️ Écoute active (Clé API Unifiée)…');
+ ensureUnifiedPromptBar();
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR){
+  setVoiceAssistantState('listening','Clé API Unifiée prête (saisie directe active).');
+  return;
+ }
  const rec=new SR();
  rec.lang='fr-FR';rec.continuous=true;rec.interimResults=false;
  unifiedVoiceRec=rec;
+ let networkFailed=false;
  rec.onresult=async(ev)=>{
   if(!unifiedVoiceActive||unifiedVoiceBusy)return;
   const last=ev.results[ev.results.length-1];
   if(!last||!last.isFinal)return;
   const text=String(last[0]?.transcript||'').trim();
   if(text.length<2)return;
-  unifiedVoiceBusy=true;
-  setVoiceAssistantState('thinking','Réflexion…');
-  try{
-   const res=await DESKTOP.generateResponse({prompt:text,provider:'unified'});
-   const reply=(res&&res.ok&&res.text)?res.text:(res&&res.error?`Erreur : ${res.error}`:'');
-   if(reply){
-    setVoiceAssistantState('speaking','Sarra parle (Voix Unifiée)…');
-    let played=false;
-    if(DESKTOP&&typeof DESKTOP.ttsAudio==='function'){
-     try{
-      const ttsRes=await DESKTOP.ttsAudio({text:reply});
-      if(ttsRes&&ttsRes.ok&&ttsRes.audioBase64){
-       const bytes=Uint8Array.from(atob(ttsRes.audioBase64),c=>c.charCodeAt(0));
-       const blob=new Blob([bytes],{type:ttsRes.mimeType||'audio/mpeg'});
-       const url=URL.createObjectURL(blob);
-       const audio=new Audio(url);
-       await new Promise((resolve)=>{
-        audio.onended=()=>{URL.revokeObjectURL(url);resolve()};
-        audio.onerror=()=>{URL.revokeObjectURL(url);resolve()};
-        audio.play().catch(()=>{URL.revokeObjectURL(url);resolve()});
-       });
-       played=true;
-      }
-     }catch(_e){}
-    }
-    if(!played&&typeof speak==='function'){try{await speak(reply)}catch(_e){}}
-   }
-  }catch(err){
-   console.warn('[UnifiedVoice]',err);
-  }finally{
-   unifiedVoiceBusy=false;
-   if(unifiedVoiceActive)setVoiceAssistantState('listening','🎙️ Écoute active (Clé API Unifiée)…');
-  }
+  await handleUnifiedUserText(text);
  };
  rec.onerror=(e)=>{
-  if(e&&e.error==='not-allowed')stopUnifiedVoiceConversation('Micro refusé.');
+  if(e&&e.error==='not-allowed'){stopUnifiedVoiceConversation('Micro refusé.');return}
+  if(e&&(e.error==='network'||e.error==='service-not-allowed')){
+   networkFailed=true;
+   setVoiceAssistantState('listening','Clé API Unifiée prête — écris ci-dessus pour parler à Sarra.');
+  }
  };
  rec.onend=()=>{
-  if(unifiedVoiceActive){try{rec.start()}catch(_e){}}
+  if(unifiedVoiceActive&&!networkFailed){try{rec.start()}catch(_e){}}
  };
- try{rec.start()}catch(e){stopUnifiedVoiceConversation('Impossible de démarrer le micro.')}
+ try{rec.start()}catch(e){
+  setVoiceAssistantState('listening','Clé API Unifiée prête — écris ci-dessus pour parler à Sarra.');
+ }
 }
 async function startLiveConversation(){
  if(aiEngine()==='ollama'){await startLocalVoiceConversation();return}

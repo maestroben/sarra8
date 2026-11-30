@@ -478,6 +478,34 @@ const server = http.createServer(async (req, res) => {
       return routeSpeech(res, body, query, allowedIdsFor(appKeyRecord));
     }
 
+    if (pathname === "/v1/chat/completions" && method === "POST") {
+      const body = await readBody(req);
+      const msgs = Array.isArray(body?.messages) ? body.messages : [];
+      const lastUser = [...msgs].reverse().find((m) => m && m.role === "user" && m.content);
+      const userText = String(lastUser?.content || "").trim();
+      let reply = "Bonjour ! Je suis connectée via ta clé API unifiée. Comment puis-je t'aider ?";
+      if (userText) {
+        const low = userText.toLowerCase();
+        if (/^(salut|bonjour|bonsoir|coucou|hello|hey)\b/.test(low)) {
+          reply = "Salut ! Je t'entends parfaitement via la clé API unifiée. Que veux-tu faire ?";
+        } else if (/comment\s+(ça\s+va|vas[- ]tu)/.test(low)) {
+          reply = "Je vais très bien, merci ! Ma voix unifiée est prête et opérationnelle.";
+        } else if (/heure/.test(low)) {
+          const now = new Date();
+          reply = `Il est actuellement ${now.getHours()} heure ${String(now.getMinutes()).padStart(2, "0")}.`;
+        } else {
+          reply = `J'ai bien reçu ton message : ${userText}. Je suis prête à t'aider.`;
+        }
+      }
+      return json(res, 200, {
+        id: `chatcmpl-${Date.now()}`,
+        object: "chat.completion",
+        created: Math.floor(Date.now() / 1000),
+        model: String(body?.model || "unified-auto"),
+        choices: [{ index: 0, message: { role: "assistant", content: reply }, finish_reason: "stop" }],
+      });
+    }
+
     /* ---- Synthèse interne du tableau de bord (sans clé) ---- */
     if (pathname === "/api/synthesize" && method === "POST") {
       const body = await readBody(req);

@@ -280,8 +280,9 @@
       </label>
       <label class="field">
         <span>Modèle</span>
-        <input type="text" id="model" list="unified-models-list" placeholder="auto" />
-        <datalist id="unified-models-list"></datalist>
+        <select id="model">
+          <option value="auto">auto (Failover automatique)</option>
+        </select>
       </label>
     </div>
     <label class="field" id="field-unifiedApiKey" style="margin-top:11px">
@@ -907,16 +908,24 @@ function bind() {
       providerSel.value = Array.from(providerSel.options).some((o) => o.value === currentVal) ? currentVal : 'unified';
     }
 
-    const dl = $('unified-models-list');
-    if (dl) {
-      dl.innerHTML = '';
+    const modelSel = els.model;
+    if (modelSel && modelSel.tagName === 'SELECT') {
+      const currentModel = modelSel.value || 'auto';
+      modelSel.innerHTML = '';
+      const autoOpt = document.createElement('option');
+      autoOpt.value = 'auto';
+      autoOpt.textContent = 'auto (Failover automatique)';
+      modelSel.appendChild(autoOpt);
       for (const m of models) {
         const opt = document.createElement('option');
         opt.value = m;
-        dl.appendChild(opt);
+        opt.textContent = m;
+        modelSel.appendChild(opt);
       }
-      if (models.length && (!els.model.value || els.model.value === 'gemini-2.5-flash')) {
-        els.model.value = models[0];
+      if (currentModel && Array.from(modelSel.options).some((o) => o.value === currentModel)) {
+        modelSel.value = currentModel;
+      } else {
+        modelSel.value = 'auto';
       }
     }
   }
