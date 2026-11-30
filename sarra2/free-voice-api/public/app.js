@@ -233,15 +233,42 @@ $("#btn-reset-usage").addEventListener("click", async () => {
 });
 
 /* ---------------- Routeur ---------------- */
+let routerProvidersCache = [];
+function updateRouterModels() {
+  const providerId = $("#rt-provider").value;
+  const modelSel = $("#rt-model");
+  if (!modelSel) return;
+  const current = modelSel.value;
+  let models = [];
+  if (providerId) {
+    const p = routerProvidersCache.find((x) => x.id === providerId);
+    if (p && Array.isArray(p.models)) {
+      models = p.models.map((m) => ({ value: m, label: m }));
+    }
+  } else {
+    for (const p of routerProvidersCache) {
+      for (const m of (p.models || [])) {
+        models.push({ value: `${p.id}/${m}`, label: `${p.name} — ${m}` });
+      }
+    }
+  }
+  modelSel.innerHTML = '<option value="">Auto (par défaut)</option>' +
+    models.map((m) => `<option value="${m.value}">${m.label}</option>`).join("");
+  if (current && models.some((m) => m.value === current)) modelSel.value = current;
+}
+
 async function loadRouterProviders() {
   const res = await fetch("/api/providers");
   const data = await res.json();
+  routerProvidersCache = data.providers || [];
   const sel = $("#rt-provider");
   const current = sel.value;
   sel.innerHTML = '<option value="">Auto (recommandé)</option>' +
-    data.providers.map((p) => `<option value="${p.id}">${p.name}</option>`).join("");
+    routerProvidersCache.map((p) => `<option value="${p.id}">${p.name}</option>`).join("");
   sel.value = current;
+  updateRouterModels();
 }
+$("#rt-provider")?.addEventListener("change", updateRouterModels);
 
 function showResult(obj) {
   const el = $("#rt-result");
@@ -269,7 +296,7 @@ $("#btn-synth").addEventListener("click", async () => {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       input: $("#rt-text").value,
-      voice: $("#rt-voice").value.trim() || undefined,
+      model: $("#rt-model")?.value || undefined,
       provider: $("#rt-provider").value || undefined,
     }),
   });

@@ -859,6 +859,16 @@ function registerIpc() {
 
   // Voix en ligne (Gemini/Edge/ElevenLabs) : non implémenté ici, l'app retombe
   // Synthèse vocale unifiée (`free-voice-api` : POST /v1/audio/speech) si clé unifiée configurée
+  ipcMain.handle('log:append-model-test', (event, line) => {
+    try {
+      const logPath = path.join(ROOT, 'model-test.log');
+      fs.appendFileSync(logPath, `${String(line || '').trim()}\n\n`, 'utf8');
+      return { ok: true, path: logPath };
+    } catch (err) {
+      return { ok: false, error: err && err.message ? err.message : String(err) };
+    }
+  });
+
   ipcMain.handle('tts:audio', async (event, payload = {}) => {
     const unifiedKey = String(payload.apiKey || store.state.unifiedApiKey || '').trim();
     if (unifiedKey) {

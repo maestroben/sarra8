@@ -948,7 +948,11 @@ function bind() {
   const modelTestLogs = [];
   function appendModelLog(entry) {
     const ts = new Date().toLocaleTimeString('fr-FR', { hour12: false });
-    modelTestLogs.push(`[${ts}] ${entry}`);
+    const formatted = `[${ts}] ${entry}`;
+    modelTestLogs.push(formatted);
+    if (api && typeof api.appendModelTestLog === 'function') {
+      api.appendModelTestLog(formatted).catch(() => {});
+    }
     const pre = $('test-model-log-content');
     if (pre) {
       pre.textContent = modelTestLogs.join('\n\n');

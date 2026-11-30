@@ -85,6 +85,9 @@ const sarraDesktop = {
   ttsAudio(payload) {
     return ipcRenderer.invoke('tts:audio', payload || {});
   },
+  appendModelTestLog(line) {
+    return ipcRenderer.invoke('log:append-model-test', line);
+  },
 
   /* --- IA --- */
   generateResponse(payload) {
