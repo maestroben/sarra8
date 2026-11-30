@@ -1,0 +1,281 @@
+{
+  "updated": "2026-11-29",
+  "updatedLabel": "29 novembre 2026",
+  "groups": [
+    {
+      "id": "mensuel",
+      "icon": "🔄",
+      "title": "Offres gratuites récurrentes — quota renouvelé chaque mois",
+      "rows": [
+        {
+          "service": "ElevenLabs",
+          "tagline": "Voix ultra-réalistes, clonage, agents",
+          "models": "Eleven v4 & v4 Turbo, Eleven v3, v3 Conversational, Multilingual v2, Flash v2.5, Scribe v2 (STT)",
+          "offerBadge": "Mensuel",
+          "offerBadgeType": "blue",
+          "offer": "Plan Free",
+          "quantity": "10 000 crédits / mois",
+          "equiv": "≈ 10 min de parole (1 crédit = 1 caractère ; jusqu'à 20 000 car. avec les modèles Flash/Turbo)",
+          "card": { "label": "Non requise", "type": "green" },
+          "commercial": { "label": "Non (évaluation)", "type": "red" },
+          "keyUrl": "https://elevenlabs.io/app/settings/api-keys",
+          "keyLabel": "elevenlabs.io → API keys"
+        },
+        {
+          "service": "Cartesia (Sonic)",
+          "tagline": "Voix temps réel basse latence",
+          "models": "Sonic 3.6, Sonic Turbo",
+          "offerBadge": "Mensuel",
+          "offerBadgeType": "blue",
+          "offer": "Plan Free",
+          "quantity": "20 000 crédits / mois + 1 $ de crédit voice agent",
+          "equiv": "≈ 27 min de parole (1 crédit = 1 caractère)",
+          "card": { "label": "Non requise", "type": "green" },
+          "commercial": { "label": "Non (évaluation)", "type": "red" },
+          "keyUrl": "https://play.cartesia.ai/keys",
+          "keyLabel": "play.cartesia.ai → Keys"
+        },
+        {
+          "service": "Rime AI",
+          "tagline": "Voix conversationnelles (US)",
+          "models": "Mist v3, Arcana, Coda",
+          "offerBadge": "Mensuel",
+          "offerBadgeType": "blue",
+          "offer": "Crédit d'usage",
+          "quantity": "50 $ d'usage / mois",
+          "equiv": "≈ dizaines de milliers de minutes de voix (facturation à la minute)",
+          "card": { "label": "Non requise", "type": "green" },
+          "commercial": { "label": "Non précisée", "type": "gray" },
+          "keyUrl": "https://console.rimelabs.ai",
+          "keyLabel": "console.rimelabs.ai"
+        },
+        {
+          "service": "Fish Audio",
+          "tagline": "TTS, clonage, bibliothèque de voix",
+          "models": "S2.1 Pro (+ modèle gratuit s2.1-pro-free)",
+          "offerBadge": "Mensuel",
+          "offerBadgeType": "blue",
+          "offer": "Plan Free + modèle API gratuit",
+          "quantity": "8 000 crédits / mois + modèle « s2.1-pro-free » à 0 $",
+          "equiv": "≈ 7 min de parole (500 car. max par génération)",
+          "card": { "label": "Non requise", "type": "green" },
+          "commercial": { "label": "Non (personnel)", "type": "red" },
+          "keyUrl": "https://fish.audio/dashboard",
+          "keyLabel": "fish.audio → Dashboard"
+        },
+        {
+          "service": "Google Cloud Text-to-Speech",
+          "tagline": "220+ voix, SSML, très gros volumes",
+          "models": "Chirp 3 HD, Neural2, WaveNet, Polyglot, Studio + Gemini-TTS : Gemini 2.5 Flash TTS, Gemini 2.5 Pro TTS, Gemini 3.1 Flash TTS (preview), Gemini 3.8 Flash TTS",
+          "offerBadge": "Mensuel",
+          "offerBadgeType": "blue",
+          "offer": "Free tier permanent",
+          "quantity": "4 M caractères Standard + 1 M voix neuronales / mois",
+          "equiv": "≈ plusieurs dizaines d'heures de parole par mois (quota sans expiration)",
+          "card": { "label": "Oui (facturation activée)", "type": "amber" },
+          "commercial": { "label": "Oui", "type": "green" },
+          "keyUrl": "https://console.cloud.google.com/apis/credentials",
+          "keyLabel": "console.cloud.google.com → Identifiants"
+        },
+        {
+          "service": "Amazon Polly",
+          "tagline": "Voix Standard / Neural / Long-Form",
+          "models": "Standard, Neural, Long-Form, Generative",
+          "offerBadge": "12 premiers mois",
+          "offerBadgeType": "amber",
+          "offer": "AWS Free Tier",
+          "quantity": "5 M car. Standard + 1 M Neural + 500 K Long-Form + 100 K Generative / mois",
+          "equiv": "≈ 8 h de parole/mois (voix Standard) — puis tarif à l'usage",
+          "card": { "label": "Oui (compte AWS)", "type": "amber" },
+          "commercial": { "label": "Oui", "type": "green" },
+          "keyUrl": "https://console.aws.amazon.com/polly",
+          "keyLabel": "console.aws.amazon.com → Polly"
+        },
+        {
+          "service": "Microsoft Azure AI Speech",
+          "tagline": "400+ voix, 140+ langues",
+          "models": "Azure Neural TTS, voix HD (DragonHD), Personal Voice, Custom Neural Voice",
+          "offerBadge": "Mensuel",
+          "offerBadgeType": "blue",
+          "offer": "Tier gratuit F0",
+          "quantity": "500 000 caractères Neural / mois",
+          "equiv": "≈ 10 h de parole par mois (sans expiration)",
+          "card": { "label": "Oui (sauf Azure for Students)", "type": "amber" },
+          "commercial": { "label": "Oui", "type": "green" },
+          "keyUrl": "https://portal.azure.com/#create/Microsoft.CognitiveServicesSpeechServices",
+          "keyLabel": "portal.azure.com → Speech"
+        }
+      ]
+    },
+    {
+      "id": "unique",
+      "icon": "🎁",
+      "title": "Crédits uniques offerts à l'inscription — non renouvelés",
+      "rows": [
+        {
+          "service": "Deepgram (Aura-2)",
+          "tagline": "TTS + transcription (STT) + agents vocaux",
+          "models": "Aura-2, Flux TTS (août 2026), Nova-3 (STT)",
+          "offerBadge": "Unique",
+          "offerBadgeType": "purple",
+          "offer": "Crédit de bienvenue",
+          "quantity": "200 $ de crédits",
+          "equiv": "≈ 6,6 M caractères de TTS (ou ~43 000 min de transcription) — crédits sans expiration",
+          "card": { "label": "Non requise", "type": "green" },
+          "commercial": { "label": "Oui", "type": "green" },
+          "keyUrl": "https://console.deepgram.com/signup",
+          "keyLabel": "console.deepgram.com"
+        },
+        {
+          "service": "Hume AI (Octave)",
+          "tagline": "TTS expressif + IA émotionnelle",
+          "models": "Octave TTS (+ API d'expression)",
+          "offerBadge": "Unique",
+          "offerBadgeType": "purple",
+          "offer": "Crédit de bienvenue",
+          "quantity": "20 $ de crédits",
+          "equiv": "Crédits dépensables sur l'API Octave TTS et l'API d'expression",
+          "card": { "label": "Non requise", "type": "green" },
+          "commercial": { "label": "Non précisée", "type": "gray" },
+          "keyUrl": "https://platform.hume.ai",
+          "keyLabel": "platform.hume.ai"
+        },
+        {
+          "service": "Murf API (Falcon)",
+          "tagline": "Voix studio pour agents & vidéos",
+          "models": "Falcon 2.1, Gen2",
+          "offerBadge": "Unique",
+          "offerBadgeType": "purple",
+          "offer": "Essai API",
+          "quantity": "10 $ de crédit API",
+          "equiv": "≈ 100 000 caractères d'essai (offert une seule fois, non renouvelé)",
+          "card": { "label": "Non requise", "type": "green" },
+          "commercial": { "label": "Non (essai)", "type": "red" },
+          "keyUrl": "https://murf.ai/api",
+          "keyLabel": "murf.ai/api"
+        },
+        {
+          "service": "Sarvam AI",
+          "tagline": "TTS / STT langues indiennes",
+          "models": "Bulbul (TTS), Saarika (STT)",
+          "offerBadge": "Unique",
+          "offerBadgeType": "purple",
+          "offer": "Crédit de bienvenue",
+          "quantity": "100 ₹ de crédits",
+          "equiv": "≈ 1–2 $ d'usage API offerts à l'inscription",
+          "card": { "label": "Non requise", "type": "green" },
+          "commercial": { "label": "Non précisée", "type": "gray" },
+          "keyUrl": "https://dashboard.sarvam.ai",
+          "keyLabel": "dashboard.sarvam.ai"
+        }
+      ]
+    },
+    {
+      "id": "opensource",
+      "icon": "🆓",
+      "title": "100 % gratuites & illimitées — open source, à héberger soi-même",
+      "rows": [
+        {
+          "service": "Kokoro-82M",
+          "tagline": "Modèle TTS léger (Apache 2.0)",
+          "models": "Kokoro-82M",
+          "offerBadge": "Gratuit & illimité",
+          "offerBadgeType": "green",
+          "offer": "",
+          "quantity": "Aucune limite",
+          "equiv": "Hébergement local ou Hugging Face — 0 $ par caractère",
+          "card": { "label": "Non requise", "type": "green" },
+          "commercial": { "label": "Oui (licence ouverte)", "type": "green" },
+          "keyNote": "Pas de clé : exécution locale",
+          "keyUrl": "https://huggingface.co/hexgrad/Kokoro-82M",
+          "keyLabel": "huggingface.co → Kokoro"
+        },
+        {
+          "service": "Piper (Rhasspy)",
+          "tagline": "TTS local très rapide, FR inclus",
+          "models": "Piper (voix locales)",
+          "offerBadge": "Gratuit & illimité",
+          "offerBadgeType": "green",
+          "offer": "",
+          "quantity": "Aucune limite",
+          "equiv": "Fonctionne hors-ligne sur n'importe quel PC / Raspberry Pi",
+          "card": { "label": "Non requise", "type": "green" },
+          "commercial": { "label": "Oui (MIT)", "type": "green" },
+          "keyNote": "Pas de clé : exécution locale",
+          "keyUrl": "https://github.com/rhasspy/piper",
+          "keyLabel": "github.com → piper"
+        },
+        {
+          "service": "Chatterbox (Resemble AI)",
+          "tagline": "Clonage de voix open source (5 s d'audio)",
+          "models": "Chatterbox",
+          "offerBadge": "Gratuit & illimité",
+          "offerBadgeType": "green",
+          "offer": "",
+          "quantity": "Aucune limite",
+          "equiv": "Clonage + TTS expressif en local",
+          "card": { "label": "Non requise", "type": "green" },
+          "commercial": { "label": "Oui (licence ouverte)", "type": "green" },
+          "keyNote": "Pas de clé : exécution locale",
+          "keyUrl": "https://github.com/resemble-ai/chatterbox",
+          "keyLabel": "github.com → chatterbox"
+        },
+        {
+          "service": "F5-TTS",
+          "tagline": "TTS & clonage open source",
+          "models": "F5-TTS",
+          "offerBadge": "Gratuit & illimité",
+          "offerBadgeType": "green",
+          "offer": "",
+          "quantity": "Aucune limite",
+          "equiv": "Modèles poids ouverts, hébergement libre",
+          "card": { "label": "Non requise", "type": "green" },
+          "commercial": { "label": "Oui (licence ouverte)", "type": "green" },
+          "keyNote": "Pas de clé : exécution locale",
+          "keyUrl": "https://github.com/SWivid/F5-TTS",
+          "keyLabel": "github.com → F5-TTS"
+        },
+        {
+          "service": "Fish Speech / OpenAudio",
+          "tagline": "Modèles poids ouverts (Fish Audio)",
+          "models": "Fish Speech, OpenAudio",
+          "offerBadge": "Gratuit & illimité",
+          "offerBadgeType": "green",
+          "offer": "",
+          "quantity": "Aucune limite",
+          "equiv": "Clonage à partir de ~3 s d'audio, auto-hébergé",
+          "card": { "label": "Non requise", "type": "green" },
+          "commercial": { "label": "Oui (licence ouverte)", "type": "green" },
+          "keyNote": "Pas de clé : exécution locale",
+          "keyUrl": "https://github.com/FishAudio/fish-speech",
+          "keyLabel": "github.com → fish-speech"
+        }
+      ]
+    }
+  ],
+  "recommendations": [
+    "<b>Le plus généreux, sans carte :</b> <b>Rime</b> (50 $ d'usage gratuit chaque mois) pour des projets volumeux, puis <b>Cartesia</b> (20 000 crédits/mois) et <b>ElevenLabs</b> (10 000 crédits/mois) pour la qualité vocale.",
+    "<b>Le plus gros volume gratuit :</b> <b>Google Cloud TTS</b> (≈ 4 M de caractères Standard/mois, sans expiration) et <b>Amazon Polly</b> (5 M de caractères/mois pendant 12 mois) — mais une carte bancaire est requise.",
+    "<b>Le meilleur crédit unique :</b> <b>Deepgram</b> — 200 $ offerts à l'inscription, sans carte et sans expiration, utilisables sur toute l'API (TTS + transcription).",
+    "<b>Usage commercial sur un plan gratuit :</b> uniquement les offres cloud (Google, AWS, Azure, Deepgram) ; les plans gratuits ElevenLabs, Cartesia, Fish Audio et Murf sont réservés à l'évaluation / usage personnel.",
+    "<b>Sans aucune limite :</b> les modèles open source (Kokoro, Piper, Chatterbox, F5-TTS) — gratuit à 100 %, mais il faut un hébergement (même un simple PC suffit)."
+  ],
+  "warnings": [
+    "Les quotas évoluent régulièrement : ces chiffres ont été relevés fin <b>novembre 2026</b> sur les pages officielles et les comparatifs spécialisés. Vérifiez toujours la page tarifaire avant de vous engager.",
+    "Les gratuits « mensuels » ElevenLabs, Cartesia et Fish Audio <b>ne se cumulent pas</b> d'un mois sur l'autre (pas de report).",
+    "Amazon Polly : les voix Standard (5 M car.) restent disponibles, mais les voix Neural/Generative du Free Tier s'arrêtent après <b>12 mois</b>.",
+    "Azure : le tier gratuit F0 est plafonné à 0,5 M de caractères/mois, mais ne <b>expire jamais</b>.",
+    "Google : les modèles <b>Gemini-TTS</b> (2.5 Flash/Pro, 3.1 Flash, 3.8 Flash) sont facturés aux tokens et <b>ne bénéficient pas du quota gratuit</b> — seuls Standard/WaveNet (4 M car.) et Neural2/Chirp 3 HD (1 M car.) sont inclus. Gemini 3.8 Flash TTS est servi via l'API Gemini, pas via l'API Cloud TTS."
+  ],
+  "sources": [
+    { "label": "elevenlabs.io/pricing", "url": "https://elevenlabs.io/pricing" },
+    { "label": "cartesia.ai/pricing", "url": "https://cartesia.ai/pricing" },
+    { "label": "cloud.google.com/text-to-speech", "url": "https://cloud.google.com/text-to-speech/pricing" },
+    { "label": "aws.amazon.com/polly", "url": "https://aws.amazon.com/polly/pricing" },
+    { "label": "azure.microsoft.com → Speech", "url": "https://azure.microsoft.com/pricing/details/cognitive-services/speech-services" },
+    { "label": "deepgram.com/pricing", "url": "https://deepgram.com/pricing" },
+    { "label": "fish.audio/pricing", "url": "https://fish.audio/pricing" },
+    { "label": "murf.ai/api", "url": "https://murf.ai/api" },
+    { "label": "platform.hume.ai", "url": "https://platform.hume.ai" }
+  ]
+}

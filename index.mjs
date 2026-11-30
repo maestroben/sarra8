@@ -221,27 +221,8 @@ try {
     console.error("❌ Erreur WebGL:", e);
 }
 
-// Import Whisper pipeline from @xenova/transformers for local STT
-let whisperPipeline = null;
-
-/**
- * Initialize the Whisper pipeline for speech-to-text.
- * Loads the model once and reuses it for subsequent transcriptions.
- */
-async function initWhisperPipeline() {
-  if (whisperPipeline) return whisperPipeline;
-  
-  try {
-    const { pipeline } = await import('@xenova/transformers');
-    whisperPipeline = pipeline('automatic-speech-recognition', 'Xenova/whisper-base');
-    console.log('✅ Whisper pipeline initialized');
-    return whisperPipeline;
-  } catch (error) {
-    console.warn('⚠️ Failed to initialize Whisper pipeline:', error);
-    whisperPipeline = null;
-    return null;
-  }
-}
+// STT local via server.js (faster-whisper, MIT) — WAV 16kHz mono PCM
+const LOCAL_STT_ENDPOINT = 'http://127.0.0.1:3000/stt';
 
 // OVERLAY APP CORRECTION: les modules ESM sont différés jusqu'au parsing complet du DOM.
 // Scène 3D
@@ -992,6 +973,8 @@ let micStream = null;
 let micSource = null;
 let micProcessor = null;
 let micGain = null;
+let sileroVad = null;           // Silero VAD (@ricky0123/vad-web, MIT) — détection voix locale
+let sileroVadStarting = false;
 
 function setMicButtonState(state) {
     micState = state;
@@ -1025,6 +1008,12 @@ function stopMicEngine() {
     micSilentAcc = 0;
     micCalibrating = false;
     micChunks = [];
+    if (sileroVad) {
+        try { sileroVad.pause(); } catch { /* noop */ }
+        try { sileroVad.destroy?.(); } catch { /* noop */ }
+        sileroVad = null;
+    }
+    sileroVadStarting = false;
     try { if (micProcessor) micProcessor.disconnect(); } catch (error) { /* déjà coupé */ }
     try { if (micStream) micStream.getTracks().forEach((t) => t.stop()); } catch (error) { /* noop */ }
     try { if (micAudioCtx) micAudioCtx.close(); } catch (error) { /* noop */ }
@@ -1035,10 +1024,104 @@ function stopMicEngine() {
     micGain = null;
 }
 
+async function startSileroVadEngine() {
+    if (sileroVad) {
+        sileroVad.start();
+        return true;
+    }
+    if (sileroVadStarting) return true;
+    sileroVadStarting = true;
+    try {
+        const vadModule = await import('@ricky0123/vad-web');
+        const MicVAD = vadModule?.MicVAD || vadModule?.default?.MicVAD;
+        if (!MicVAD) throw new Error('MicVAD introuvable dans @ricky0123/vad-web');
+        sileroVad = await MicVAD.new({
+            positiveSpeechThreshold: 0.6,
+            negativeSpeechThreshold: 0.35,
+            minSpeechFrames: 4,
+            redemptionFrames: 12,
+            onSpeechStart: () => {
+                if (micSuspended || micState === 'PROCESSING' || chatInFlight) return;
+                micHeard = true;
+                micState = 'LISTENING';
+                setMicButtonState('LISTENING');
+            },
+            onSpeechEnd: (audioFloat32) => {
+                if (micSuspended || micState === 'PROCESSING' || chatInFlight) return;
+                if (!audioFloat32 || audioFloat32.length < 3200) {
+                    micHeard = false;
+                    micState = 'IDLE';
+                    setMicButtonState('IDLE');
+                    return;
+                }
+                void micFinalizeSileroUtterance(audioFloat32);
+            },
+            onVADMisfire: () => {
+                if (micState === 'LISTENING') {
+                    micHeard = false;
+                    micState = 'IDLE';
+                    setMicButtonState('IDLE');
+                }
+            }
+        });
+        if (!micEnabled || micSuspended) {
+            sileroVad.pause();
+        } else {
+            sileroVad.start();
+            console.log('🎙️ [Sarra] Silero VAD (MIT) actif — détection voix locale 16kHz');
+        }
+        return true;
+    } catch (error) {
+        console.warn('⚠️ [Sarra] Silero VAD indisponible, repli sur VAD RMS local:', error?.message || error);
+        sileroVad = null;
+        return false;
+    } finally {
+        sileroVadStarting = false;
+    }
+}
+
+async function micFinalizeSileroUtterance(audioFloat32) {
+    if (micState === 'PROCESSING' || chatInFlight) return;
+    micState = 'PROCESSING';
+    micHeard = false;
+    try {
+        // Silero VAD fournit déjà du PCM Float32 à 16 kHz mono
+        const wav = micBuildWav([audioFloat32], 16000);
+        const transcript = await micTranscribeWav(wav);
+        const meaningful = transcript.replace(/[^a-zA-ZÀ-ÿ0-9]/g, '');
+        if (meaningful.length >= 3) await askSarraDirect(transcript);
+    } catch (error) {
+        console.warn('⚠️ [Sarra] Fin d’écoute Silero VAD → envoi ignoré:', error && error.message);
+    } finally {
+        micState = 'IDLE';
+        micHeard = false;
+        setMicButtonState(micEnabled ? 'IDLE' : 'MUTED');
+    }
+}
+
 function startMicEngine() {
     if (micSuspended || micState === 'PROCESSING') return;
     micEnabled = true;
     micState = 'IDLE';
+
+    // Priorité 1 : Silero VAD (MIT) 16kHz
+    if (sileroVad) {
+        try { sileroVad.start(); } catch { /* noop */ }
+        return;
+    }
+    if (!micAudioCtx && !sileroVadStarting) {
+        void startSileroVadEngine().then((ok) => {
+            if (!ok && micEnabled && !micSuspended && !micAudioCtx) {
+                startRmsMicEngine();
+            }
+        });
+        return;
+    }
+    startRmsMicEngine();
+}
+
+function startRmsMicEngine() {
+    if (micSuspended || micState === 'PROCESSING') return;
     if (micAudioCtx && micProcessor) {
         // Moteur déjà lancé : reset des compteurs VAD (reprise après une réponse).
         micListeningT0 = performance.now();
@@ -1152,6 +1235,7 @@ function startMicEngine() {
 function suspendMicForSpeech() {
     micSuspended = true;
     micState = 'PROCESSING';
+    try { if (sileroVad) sileroVad.pause(); } catch (error) { /* déjà en pause */ }
     try { if (micAudioCtx) micAudioCtx.suspend(); } catch (error) { /* déjà suspendu */ }
 }
 
@@ -1242,25 +1326,22 @@ function micToB64(u) {
 }
 
 async function micTranscribeWav(wav) {
-    // Whisper: audio already in proper WAV format (16kHz, mono, 16-bit PCM), skip micToB64
-    const pipe = await initWhisperPipeline();
+    // Envoi audio WAV 16kHz mono PCM → server.js (POST /stt → faster-whisper + cache SHA-256)
+    const response = await fetch(LOCAL_STT_ENDPOINT, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            contents: [{ parts: [
-                { inlineData: { mimeType: 'audio/wav', data: data } },
-                { text: "Transcris exactement la parole en français. Renvoie uniquement la transcription, sans commentaire. Si rien n'est audible, renvoie une chaîne vide." }
-            ] }],
-            generationConfig: { temperature: 0, maxOutputTokens: 200 }
-        })
+        headers: {
+            'Content-Type': 'audio/wav',
+            'X-Sarra-Client': 'sarra-desktop'
+        },
+        body: wav
     });
-    const result = await pipe(wav, { language: 'fr' });
-    // Whisper: no need for parsed JSON, result is direct
-    // Whisper: direct text result, no JSON parsing needed
-    // Whisper: no HTTP error handling needed
-    // Whisper: no parts extraction needed, transcript from result.text
-    const transcript = String(result?.text || '').trim();
-    console.log('[Sarra] Transcrit (Whisper local) :', transcript);
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || payload.ok === false) {
+        throw new Error(payload.message || payload.error || `HTTP ${response.status} sur /stt`);
+    }
+    const transcript = String(payload.text || '').trim();
+    const cacheState = response.headers.get('X-Sarra-STT-Cache') || (payload.cached ? 'HIT' : 'MISS');
+    console.log(`[Sarra] Transcrit (faster-whisper local, cache=${cacheState}) :`, transcript);
     return transcript;
 }
 
@@ -1474,6 +1555,28 @@ async function callGeminiDirect(model, key, message, signal, imagePart = null) {
         + memoryBlock
         + ACTION_SYSTEM_RULE;
 
+    // Ollama 100% local gratuit via server.js (POST /chat → http://127.0.0.1:11434)
+    if (provider === 'ollama') {
+        const res = await fetch(CHAT_ENDPOINT, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Sarra-Client': 'sarra-desktop'
+            },
+            body: JSON.stringify({
+                message,
+                provider: 'ollama',
+                model: localStorage.getItem('ollamaModel') || undefined
+            }),
+            signal
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            throw new Error(data.details || data.error || `Ollama HTTP ${res.status}`);
+        }
+        return { text: String(data.reply || '').trim(), functionCall: null };
+    }
+
     // Groq (llama-3.3) ne voit pas les images : avec une capture, on reste sur
     // Gemini. OpenRouter reçoit l'image au format image_url.
     const useOpenAiCompat = (provider === 'groq' || provider === 'openrouter')
@@ -1533,7 +1636,8 @@ async function callGeminiDirect(model, key, message, signal, imagePart = null) {
     }
     const response = await fetch(url, {
         method: 'POST',
-        // Whisper: old Gemini STT removed
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
             contents: [{ role: 'user', parts }],
             systemInstruction: { parts: [{ text: directives + screenInstruction }] },
             tools: SARRA_ACTION_TOOLS,
@@ -1975,8 +2079,10 @@ function calibrateTtsPcm(samples, sampleRate) {
 
 // Lecture d'un audio TTS distant avec lipsync piloté par la voix réelle.
 function playRemoteTtsAudio(blob, text) {
+    stopAllActiveSpeech();
     const url = URL.createObjectURL(blob);
     const audio = new Audio(url);
+    activeTtsAudioEl = audio;
     audio.volume = 1.0;
 
     // Plus d'utterance muette : l'audio réel fournit le timing exact.
@@ -2245,11 +2351,13 @@ function stopLocalTtsPlayback() {
 }
 
 function playLocalTtsAudio(blob, text) {
+    stopAllActiveSpeech();
     if (typeof activeLocalAudioStop === 'function') {
         activeLocalAudioStop('nouvel audio local');
     }
     const url = URL.createObjectURL(blob);
     const audio = new Audio(url);
+    activeTtsAudioEl = audio;
     audio.volume = 1.0;
 
     const vrm = currentVrm;
@@ -2426,10 +2534,85 @@ async function speakWithLocalTts(text, options = {}) {
     }
 }
 
-function speakWithBestVoice(text) {
+let activeTtsAudioEl = null;
+let speechGenerationId = 0;
+
+function stopAllActiveSpeech() {
+    speechGenerationId += 1;
+    try {
+        if (typeof activeLocalAudioStop === 'function') {
+            activeLocalAudioStop('stopAllActiveSpeech');
+        }
+    } catch { /* noop */ }
+    try {
+        if (activeTtsAudioEl) {
+            activeTtsAudioEl.pause();
+            activeTtsAudioEl.src = '';
+            activeTtsAudioEl = null;
+        }
+    } catch { /* noop */ }
+    try {
+        if (typeof window !== 'undefined' && window.speechSynthesis) {
+            window.speechSynthesis.cancel();
+        }
+    } catch { /* noop */ }
+}
+
+function sanitizeTextForSpeech(rawText) {
+    return String(rawText || '')
+        // Liens Markdown [label](url) -> label
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+        // Symboles Markdown / ponctuation lue bizarrement (*, _, ~, `, #, >, |, @)
+        .replace(/[*_~`#>|]+/g, ' ')
+        // Emojis & pictogrammes non prononçables
+        .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function speakWithBestVoice(rawText) {
+    const text = sanitizeTextForSpeech(rawText);
     if (!text) return Promise.resolve();
+    stopAllActiveSpeech();
+    const myGen = speechGenerationId;
     const provider = getTtsProvider();
     const fallbackNever = localStorage.getItem('ttsFallback') === 'never';
+
+    if (provider === 'edge-tts') {
+        const selectedVoice = document.getElementById('cfg-gemini-tts-voice')?.value
+            || localStorage.getItem('edgeTtsVoice')
+            || 'fr-FR-VivienneMultilingualNeural';
+        const voice = selectedVoice.includes('Neural') ? selectedVoice : 'fr-FR-VivienneMultilingualNeural';
+        return fetch(LOCAL_TTS_ENDPOINT, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Sarra-Client': 'sarra-desktop'
+            },
+            body: JSON.stringify({
+                text,
+                engine: 'edge',
+                voice,
+                speed: 1.04
+            })
+        }).then(async (res) => {
+            if (myGen !== speechGenerationId) return undefined;
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                throw new Error(err.message || `HTTP ${res.status}`);
+            }
+            const blob = await res.blob();
+            if (myGen !== speechGenerationId) return undefined;
+            return playLocalTtsAudio(blob, text);
+        }).catch((error) => {
+            if (myGen !== speechGenerationId) return undefined;
+            console.warn('⚠️ Edge TTS indisponible, repli sur Piper local:', error?.message || error);
+            return speakWithLocalTts(text).catch(() => {
+                if (myGen !== speechGenerationId) return undefined;
+                return speakWithBrowserVoice(text);
+            });
+        });
+    }
 
     if (provider === 'local-tts') {
         return speakWithLocalTts(text).catch((error) => {
@@ -2602,8 +2785,11 @@ export async function askSarraDirect(message) {
     suspendMicForSpeech();
 
     try {
+        const activeProvider = document.getElementById('cfg-reasoning-provider')?.value
+            || localStorage.getItem('reasoningProvider')
+            || 'ollama';
         const key = resolveDemoApiKey();
-        if (!key) throw new Error("Clé API manquante");
+        if (activeProvider === 'gemini' && !key) throw new Error("Clé API Gemini manquante");
 
         // Vision écran : capture à CHAQUE message.
         let imagePart = null;
@@ -2686,11 +2872,29 @@ export async function askSarraDirect(message) {
         return reply;
 
     } catch (error) {
-        console.error("❌ Erreur Gemini direct:", error);
+        console.error("❌ Erreur IA:", error);
+        // Repli silencieux automatique vers Ollama local si disponible
+        try {
+            const localRes = await fetch(CHAT_ENDPOINT, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Sarra-Client': 'sarra-desktop' },
+                body: JSON.stringify({ message, provider: 'ollama' }),
+                signal: AbortSignal.timeout(12_000)
+            });
+            const localData = await localRes.json().catch(() => ({}));
+            if (localRes.ok && localData?.reply) {
+                const fallbackReply = String(localData.reply).trim();
+                addMemory('user', message);
+                addMemory('assistant', fallbackReply);
+                appendChatMessage('assistant', fallbackReply);
+                await speakWithBestVoice(fallbackReply);
+                resetFacialExpressions();
+                return fallbackReply;
+            }
+        } catch { /* Ollama non démarré : silence complet */ }
+        // Zéro alerte vocale embarrassante : notification visuelle discrète uniquement
         resetFacialExpressions();
-        appendChatMessage('assistant', "Les serveurs de Google sont saturés en ce moment. Je bascule sur un mode dégradé. Réessayez dans quelques secondes.");
-        await speakWithBestVoice("Les serveurs de Google sont saturés en ce moment. Je bascule sur un mode dégradé. Réessayez dans quelques secondes.");
-        resetFacialExpressions();
+        showToast('Connexion IA momentanément indisponible — réessayez.', true);
         return null;
     } finally {
         chatInFlight = false;
@@ -4085,8 +4289,17 @@ function initConfigPanelV2() {
                 else if (provider === 'openrouter') result = await testOpenRouterKey(value('cfg-openrouter-key'));
                 else if (provider === 'elevenlabs') result = await testElevenLabsKey(value('cfg-elevenlabs-key'));
                 else if (provider === 'gemini-tts') {
-                    const key = value('cfg-gemini-tts-key') || value('cfg-gemini-key') || resolveDemoApiKey();
-                    result = await testGeminiTTSKey(key);
+                    const selectedTts = value('cfg-tts-provider') || localStorage.getItem('ttsProvider') || 'local-tts';
+                    if (selectedTts === 'edge-tts') {
+                        await speakWithBestVoice('Bonjour, je suis Sarra, votre assistante vocale.');
+                        result = { ok: true, message: '✅ Edge TTS (Vivienne HD)' };
+                    } else if (selectedTts === 'local-tts') {
+                        await speakWithLocalTts('Bonjour, je suis Sarra, votre assistante vocale locale.');
+                        result = { ok: true, message: '✅ Piper TTS local' };
+                    } else {
+                        const key = value('cfg-gemini-tts-key') || value('cfg-gemini-key') || resolveDemoApiKey();
+                        result = await testGeminiTTSKey(key);
+                    }
                 } else if (provider === 'local-tts') {
                     const voice = value('cfg-local-tts-voice') || 'F1';
                     await speakWithLocalTts('Bonjour, je suis Sarra, votre assistante vocale locale.', { voice });
