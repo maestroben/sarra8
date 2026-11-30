@@ -73,7 +73,7 @@ async function synthesizeSpeech({ apiKey, baseUrl, text, voice, model } = {}) {
     },
     body: JSON.stringify({
       input,
-      voice: voice || 'fr-FR-DeniseNeural',
+      ...(voice && !/neural/i.test(String(voice)) ? { voice } : {}),
       ...(model ? { model } : {}),
     }),
     signal: AbortSignal.timeout(20000),

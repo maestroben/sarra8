@@ -4,23 +4,43 @@
 
 const SONIC_VERSION = "2025-05-22";
 
+function isAzureVoice(v) {
+  return typeof v === "string" && (/neural/i.test(v) || /\s/.test(v));
+}
+
+function safeVoice(providerId, voice, fallback) {
+  const v = typeof voice === "string" ? voice.trim() : "";
+  if (!v) return fallback;
+  if (providerId === "azure-speech") return v.replace(/\s+/g, "-");
+  if (isAzureVoice(v)) return fallback;
+  if (providerId === "elevenlabs") return /^[A-Za-z0-9]{15,30}$/.test(v) ? v : fallback;
+  if (providerId === "fish-audio") return /^[a-f0-9]{32}$/i.test(v) ? v : "";
+  if (providerId === "cartesia") return /^[0-9a-f-]{36}$/i.test(v) ? v : fallback;
+  return v;
+}
+
 function builders() {
   return {
-    elevenlabs: (p, o) => ({
-      url: p.api.baseUrl + p.api.ttsPath.replace("{voice_id}", o.voice || p.api.voiceDefault),
-      options: {
-        method: "POST",
-        headers: {
-          "xi-api-key": o.key,
-          "Content-Type": "application/json",
-          Accept: "audio/mpeg",
+    elevenlabs: (p, o) => {
+      const voiceId = safeVoice("elevenlabs", o.voice, p.api.voiceDefault);
+      const rawModel = typeof o.model === "string" ? o.model.trim() : "";
+      const modelId = /^eleven_[a-z0-9_]+$/i.test(rawModel) ? rawModel : "eleven_multilingual_v2";
+      return {
+        url: p.api.baseUrl + p.api.ttsPath.replace("{voice_id}", voiceId),
+        options: {
+          method: "POST",
+          headers: {
+            "xi-api-key": o.key,
+            "Content-Type": "application/json",
+            Accept: "audio/mpeg",
+          },
+          body: JSON.stringify({
+            text: o.text,
+            model_id: modelId,
+          }),
         },
-        body: JSON.stringify({
-          text: o.text,
-          model_id: o.model && o.model.startsWith("eleven") ? o.model : "eleven_multilingual_v2",
-        }),
-      },
-    }),
+      };
+    },
 
     cartesia: (p, o) => ({
       url: p.api.baseUrl + p.api.ttsPath,
@@ -33,9 +53,9 @@ function builders() {
           Accept: "audio/mpeg",
         },
         body: JSON.stringify({
-          model_id: o.model || "sonic-3",
+          model_id: /^sonic/i.test(String(o.model || "")) ? o.model : "sonic-3",
           transcript_text: o.text,
-          voice: { mode: "id", id: o.voice || p.api.voiceDefault },
+          voice: { mode: "id", id: safeVoice("cartesia", o.voice, p.api.voiceDefault) },
           output_format: { container: "mp3", encoding: "mp3", sample_rate: 44100 },
         }),
       },
@@ -51,33 +71,36 @@ function builders() {
           Accept: "audio/mpeg",
         },
         body: JSON.stringify({
-          speaker: o.voice || p.api.voiceDefault,
+          speaker: safeVoice("rime", o.voice, p.api.voiceDefault),
           text: o.text,
-          modelId: o.model || "mist",
+          modelId: /^(mist|arcana)/i.test(String(o.model || "")) ? o.model : "mist",
         }),
       },
     }),
 
-    "fish-audio": (p, o) => ({
-      url: p.api.baseUrl + p.api.ttsPath,
-      options: {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${o.key}`,
-          Referer: "https://fish.audio",
-          "Content-Type": "application/json",
-          Accept: "audio/mpeg",
+    "fish-audio": (p, o) => {
+      const refId = safeVoice("fish-audio", o.voice, "");
+      return {
+        url: p.api.baseUrl + p.api.ttsPath,
+        options: {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${o.key}`,
+            Referer: "https://fish.audio",
+            "Content-Type": "application/json",
+            Accept: "audio/mpeg",
+          },
+          body: JSON.stringify({
+            text: o.text,
+            format: "mp3",
+            mp3_bitrate: 128,
+            normalize: true,
+            latency: "normal",
+            ...(refId ? { reference_id: refId } : {}),
+          }),
         },
-        body: JSON.stringify({
-          text: o.text,
-          format: "mp3",
-          mp3_bitrate: 128,
-          normalize: true,
-          latency: "normal",
-          ...(o.voice ? { reference_id: o.voice } : {}),
-        }),
-      },
-    }),
+      };
+    },
 
     deepgram: (p, o) => ({
       url: `${p.api.baseUrl}/v1/speak?model=${encodeURIComponent(o.voice || p.api.voiceDefault)}&encoding=mp3`,
@@ -141,7 +164,7 @@ function builders() {
           Accept: "application/json",
         },
         body: JSON.stringify({
-          voiceId: o.voice || p.api.voiceDefault,
+          voiceId: safeVoice("murf", o.voice, p.api.voiceDefault),
           text: o.text,
           format: "MP3",
           rate: 0,
@@ -163,22 +186,27 @@ function builders() {
       },
     }),
 
-    sarvam: (p, o) => ({
-      url: p.api.baseUrl + p.api.ttsPath,
-      options: {
-        method: "POST",
-        headers: {
-          "api-subscription-key": o.key,
-          "Content-Type": "application/json",
-          Accept: "application/json",
+    sarvam: (p, o) => {
+      const v = safeVoice("sarvam", o.voice, "");
+      const lang = /^[a-z]{2}-[A-Z]{2}$/.test(v) ? v : "hi-IN";
+      const speaker = v && !v.includes("-") ? v : p.api.voiceDefault;
+      return {
+        url: p.api.baseUrl + p.api.ttsPath,
+        options: {
+          method: "POST",
+          headers: {
+            "api-subscription-key": o.key,
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({
+            text: o.text,
+            target_language_code: lang,
+            speaker,
+          }),
         },
-        body: JSON.stringify({
-          text: o.text,
-          target_language_code: (o.voice && o.voice.includes("-")) ? o.voice : "hi-IN",
-          speaker: o.voice && !o.voice.includes("-") ? o.voice : p.api.voiceDefault,
-        }),
-      },
-    }),
+      };
+    },
   };
 }
 
