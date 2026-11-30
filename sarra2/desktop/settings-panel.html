@@ -280,9 +280,13 @@
       </label>
       <label class="field">
         <span>Modèle</span>
-        <select id="model">
-          <option value="auto">auto (Failover automatique)</option>
-        </select>
+        <div class="row">
+          <select id="model">
+            <option value="auto">auto (Failover automatique)</option>
+          </select>
+          <button type="button" class="btn" id="test-model-btn" title="Tester la voix du modèle sélectionné">Tester le modèle</button>
+        </div>
+        <div class="hint" id="test-model-msg"></div>
       </label>
     </div>
     <label class="field" id="field-unifiedApiKey" style="margin-top:11px">
@@ -929,6 +933,52 @@ function bind() {
       }
     }
   }
+
+  $('test-model-btn')?.addEventListener('click', async () => {
+    const btn = $('test-model-btn');
+    const msg = $('test-model-msg');
+    const key = els.unifiedApiKey.value.trim();
+    const baseUrl = els.unifiedApiUrl.value.trim() || 'http://127.0.0.1:3000';
+    const selectedModel = els.model.value || 'auto';
+    if (!key) {
+      msg.className = 'hint err';
+      msg.textContent = 'Renseignez d’abord votre Clé API Unifiée (fva_live_…).';
+      return;
+    }
+    btn.disabled = true;
+    msg.className = 'hint';
+    msg.textContent = `Test vocal de « ${selectedModel} » en cours…`;
+    const t0 = performance.now();
+    try {
+      const r = await api.ttsAudio({
+        apiKey: key,
+        baseUrl,
+        model: selectedModel,
+        text: `Bonjour, test du modèle vocal ${selectedModel === 'auto' ? 'automatique' : selectedModel.split('/').pop()}.`,
+      });
+      const ms = Math.round(performance.now() - t0);
+      if (r && r.ok && r.audioBase64) {
+        const modeLabel = r.routerMode === 'demo' ? 'mode démo (clé fournisseur manquante)' : 'mode LIVE';
+        msg.className = r.routerMode === 'demo' ? 'hint' : 'hint ok';
+        msg.textContent = `✅ OK en ${ms} ms — fournisseur : ${r.providerUsed || 'unified'} (${modeLabel}). Lecture audio…`;
+        const bytes = Uint8Array.from(atob(r.audioBase64), (c) => c.charCodeAt(0));
+        const blob = new Blob([bytes], { type: r.mimeType || 'audio/mpeg' });
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        audio.onended = () => URL.revokeObjectURL(url);
+        audio.onerror = () => URL.revokeObjectURL(url);
+        audio.play().catch(() => URL.revokeObjectURL(url));
+      } else {
+        msg.className = 'hint err';
+        msg.textContent = `❌ Échec (${ms} ms) : ${(r && r.error) || 'Aucune réponse audio.'}`;
+      }
+    } catch (e) {
+      msg.className = 'hint err';
+      msg.textContent = `❌ Erreur : ${e && e.message ? e.message : String(e)}`;
+    } finally {
+      btn.disabled = false;
+    }
+  });
 
   $('test-unified-key')?.addEventListener('click', async () => {
     const key = els.unifiedApiKey.value.trim();

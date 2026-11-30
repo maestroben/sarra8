@@ -860,17 +860,18 @@ function registerIpc() {
   // Voix en ligne (Gemini/Edge/ElevenLabs) : non implémenté ici, l'app retombe
   // Synthèse vocale unifiée (`free-voice-api` : POST /v1/audio/speech) si clé unifiée configurée
   ipcMain.handle('tts:audio', async (event, payload = {}) => {
-    const unifiedKey = String(store.state.unifiedApiKey || '').trim();
+    const unifiedKey = String(payload.apiKey || store.state.unifiedApiKey || '').trim();
     if (unifiedKey) {
       const res = await unifiedApi.synthesizeSpeech({
         apiKey: unifiedKey,
-        baseUrl: store.state.unifiedApiUrl,
+        baseUrl: payload.baseUrl || store.state.unifiedApiUrl,
         text: payload.text || payload.input || '',
         voice: payload.voice || (store.state.engines && store.state.engines.voiceName) || 'fr-FR-DeniseNeural',
-        model: payload.model
+        model: payload.model && payload.model !== 'auto' ? payload.model : undefined
       });
       if (res.ok) return res;
       console.warn('[unified-tts] ⚠️', res.error);
+      return { ok: false, error: res.error || 'Échec synthèse vocale unifiée.' };
     }
     return {
       ok: false,
