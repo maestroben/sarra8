@@ -922,9 +922,23 @@ function registerIpc() {
     }
   });
 
-  /* ---------------- IA : Gemini / Groq (+ module screen-vision optionnel) ---------------- */
+  /* ---------------- IA : Clé Unifiée / Gemini / Groq (+ screen-vision & type-text) ---------------- */
   ipcMain.handle('ai:generate', async (event, payload = {}) => {
     try {
+      const promptText = String(payload.prompt || '').trim();
+      // Commande directe d'écriture dans le champ actif ("écris ...", "tape ...")
+      const typeMatch = promptText.match(/^(?:sarra[,:\s]+)?(?:écris|ecris|tape|dicte)\s+(.+)$/i);
+      if (typeMatch && typeMatch[1]) {
+        const toType = typeMatch[1].replace(/\s+dans le champ.*$/i, '').trim();
+        if (toType) {
+          const typed = await typeText.typeIntoActiveField(toType, { pressEnter: false });
+          const replyText = typed.ok ? "C'est écrit dans le champ." : `Impossible d'écrire : ${typed.error}`;
+          store.addExchange(promptText, replyText);
+          broadcast('chat:exchange', { prompt: promptText, reply: replyText, ts: Date.now() });
+          return { ok: true, text: replyText, provider: 'type-text', model: 'local' };
+        }
+      }
+
       let result = null;
       const wantsScreen = payload.includeScreen === true || screenVision.isEnabled();
       if (wantsScreen) {

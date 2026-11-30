@@ -2769,7 +2769,16 @@ function stopLiveConversation(message){
  if(wasRunning||message)setVoiceAssistantState('idle',message||'Conversation terminée.');
 }
 async function startLiveConversation(){
- if(aiEngine()==='ollama'){await startLocalVoiceConversation();return}
+ if(aiEngine()==='ollama'||aiEngine()==='unified'){await startLocalVoiceConversation();return}
+ if(DESKTOP&&typeof DESKTOP.getState==='function'){
+  try{
+   const st=await DESKTOP.getState();
+   if(st&&(st.unifiedApiKey||(st.engines&&st.engines.reasoning==='unified'))){
+    await startLocalVoiceConversation();
+    return;
+   }
+  }catch(_e){}
+ }
  if(IS_SETTINGS){voiceAssistant.enabled=false;setVoiceAssistantState('idle','La conversation directe se lance depuis l’avatar.');return}
  if(live.active||live.starting)return;
  if(!DESKTOP||!DESKTOP.liveStart){voiceAssistant.enabled=false;setVoiceAssistantState('idle','La conversation directe nécessite l’application Electron (start.bat).');return}
