@@ -628,7 +628,8 @@ function readForm() {
     engines: {
       reasoning: (els.unifiedApiKey && els.unifiedApiKey.value.trim()) ? 'unified' : 'gemini',
       voice: (els.unifiedApiKey && els.unifiedApiKey.value.trim()) ? 'unified' : (state && state.engines ? state.engines.voice : 'gemini'),
-      model: els.model.value.trim() || 'gemini-2.5-flash',
+      provider: (els.provider && els.provider.value) || 'unified',
+      model: els.model.value.trim() || 'auto',
       voiceName: els.voiceName ? els.voiceName.value.trim() : '',
       temperature: Number(els.temperature.value),
       contextExchanges: Number(els.contextExchanges.value)
@@ -655,7 +656,21 @@ function applyState(next) {
   els.geminiApiKey.value = next.geminiApiKey || '';
   if (els.unifiedApiKey) els.unifiedApiKey.value = next.unifiedApiKey || '';
   if (els.unifiedApiUrl) els.unifiedApiUrl.value = next.unifiedApiUrl || 'http://127.0.0.1:3000';
-  els.model.value = (next.engines && next.engines.model) || 'gemini-2.5-flash';
+  const savedModel = (next.engines && next.engines.model) || 'auto';
+  if (els.model && els.model.tagName === 'SELECT' && savedModel && !Array.from(els.model.options).some((o) => o.value === savedModel)) {
+    const opt = document.createElement('option');
+    opt.value = savedModel;
+    opt.textContent = savedModel;
+    els.model.appendChild(opt);
+  }
+  els.model.value = savedModel;
+  const savedProvider = (next.engines && next.engines.provider) || 'unified';
+  if (els.provider && Array.from(els.provider.options).some((o) => o.value === savedProvider)) {
+    els.provider.value = savedProvider;
+  }
+  if (typeof populateVoiceOptions === 'function') {
+    populateVoiceOptions((next.engines && next.engines.voiceName) || '');
+  }
   els.temperature.value = (next.engines && next.engines.temperature) ?? 0.85;
   els.contextExchanges.value = (next.engines && next.engines.contextExchanges) ?? 10;
   els.coreDirectives.value = next.coreDirectives || '';
@@ -991,12 +1006,13 @@ function bind() {
         opt.textContent = `${label} (Clé unifiée)`;
         providerSel.appendChild(opt);
       }
-      providerSel.value = Array.from(providerSel.options).some((o) => o.value === currentVal) ? currentVal : 'unified';
+      const savedProv = (state && state.engines && state.engines.provider) || currentVal;
+      providerSel.value = Array.from(providerSel.options).some((o) => o.value === savedProv) ? savedProv : 'unified';
     }
 
     const modelSel = els.model;
     if (modelSel && modelSel.tagName === 'SELECT') {
-      const currentModel = modelSel.value || 'auto';
+      const currentModel = (state && state.engines && state.engines.model) || modelSel.value || 'auto';
       modelSel.innerHTML = '';
       const autoOpt = document.createElement('option');
       autoOpt.value = 'auto';
@@ -1012,6 +1028,9 @@ function bind() {
         modelSel.value = currentModel;
       } else {
         modelSel.value = 'auto';
+      }
+      if (typeof populateVoiceOptions === 'function') {
+        populateVoiceOptions((state && state.engines && state.engines.voiceName) || '');
       }
     }
   }

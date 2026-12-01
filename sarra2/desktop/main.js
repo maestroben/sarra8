@@ -912,12 +912,14 @@ function registerIpc() {
   ipcMain.handle('tts:audio', async (event, payload = {}) => {
     const unifiedKey = String(payload.apiKey || store.state.unifiedApiKey || '').trim();
     if (unifiedKey) {
+      const chosenModel = payload.model || (store.state.engines && store.state.engines.model) || '';
+      const chosenVoice = payload.voice || (store.state.engines && store.state.engines.voiceName) || '';
       const res = await unifiedApi.synthesizeSpeech({
         apiKey: unifiedKey,
         baseUrl: payload.baseUrl || store.state.unifiedApiUrl,
         text: payload.text || payload.input || '',
-        voice: payload.voice || (store.state.engines && store.state.engines.voiceName) || 'fr-FR-DeniseNeural',
-        model: payload.model && payload.model !== 'auto' ? payload.model : undefined
+        voice: chosenVoice || undefined,
+        model: chosenModel && chosenModel !== 'auto' ? chosenModel : undefined
       });
       if (res.ok) return res;
       console.warn('[unified-tts] ⚠️', res.error);
