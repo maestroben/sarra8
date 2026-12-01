@@ -2848,13 +2848,30 @@ function stopUnifiedVoiceConversation(msg){
  unifiedVoiceActive=false;
  unifiedVoiceBusy=false;
  if(unifiedMicRaf){cancelAnimationFrame(unifiedMicRaf);unifiedMicRaf=null}
- if(unifiedVoiceRec){try{if(unifiedVoiceRec.state!=='inactive')unifiedVoiceRec.stop()}catch(_e){}unifiedVoiceRec=null}
+ if(unifiedVoiceRec){try{if(typeof unifiedVoiceRec.disconnect==='function')unifiedVoiceRec.disconnect();else if(unifiedVoiceRec.state!=='inactive')unifiedVoiceRec.stop()}catch(_e){}unifiedVoiceRec=null}
  if(unifiedMicStream){try{unifiedMicStream.getTracks().forEach(t=>t.stop())}catch(_e){}unifiedMicStream=null}
  if(unifiedMicCtx){try{unifiedMicCtx.close()}catch(_e){}unifiedMicCtx=null}
  const bar=document.getElementById('unified-prompt-bar');
  if(bar)bar.remove();
  voiceAssistant.enabled=false;
  setVoiceAssistantState('idle',msg||'Conversation vocale unifiée arrêtée.');
+}
+function encodePcm16ToWavBase64(samples,sampleRate){
+ const buf=new ArrayBuffer(44+samples.length*2);
+ const v=new DataView(buf);
+ const ws=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
+ ws(0,'RIFF');v.setUint32(4,36+samples.length*2,true);ws(8,'WAVE');
+ ws(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+ v.setUint32(24,sampleRate,true);v.setUint32(28,sampleRate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);
+ ws(36,'data');v.setUint32(40,samples.length*2,true);
+ for(let i=0;i<samples.length;i++){
+  const s=Math.max(-1,Math.min(1,samples[i]));
+  v.setInt16(44+i*2,s<0?s*0x8000:s*0x7fff,true);
+ }
+ const bytes=new Uint8Array(buf);
+ let bin='';const chunk=0x8000;
+ for(let i=0;i<bytes.length;i+=chunk)bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+chunk));
+ return btoa(bin);
 }
 async function startUnifiedVoiceConversation(){
  if(unifiedVoiceActive){stopUnifiedVoiceConversation();return}
@@ -2870,64 +2887,63 @@ async function startUnifiedVoiceConversation(){
   const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
   if(!unifiedVoiceActive){stream.getTracks().forEach(t=>t.stop());return}
   unifiedMicStream=stream;
-  const ctx=new (window.AudioContext||window.webkitAudioContext)();
+  const ctx=new (window.AudioContext||window.webkitAudioContext)({sampleRate:16000});
   unifiedMicCtx=ctx;
   const src=ctx.createMediaStreamSource(stream);
-  const analyser=ctx.createAnalyser();analyser.fftSize=512;
-  src.connect(analyser);
-  const data=new Float32Array(analyser.fftSize);
-  let recording=false,chunks=[],lastLoud=0,recStart=0;
-  const mimeType=MediaRecorder.isTypeSupported('audio/webm;codecs=opus')?'audio/webm;codecs=opus':'audio/webm';
-  const startRec=()=>{
-   chunks=[];recording=true;recStart=performance.now();lastLoud=recStart;
-   const mr=new MediaRecorder(stream,{mimeType});
-   unifiedVoiceRec=mr;
-   mr.ondataavailable=(e)=>{if(e.data&&e.data.size>0)chunks.push(e.data)};
-   mr.onstop=async()=>{
-    recording=false;
-    if(!unifiedVoiceActive||!chunks.length)return;
-    const blob=new Blob(chunks,{type:mimeType});
-    if(blob.size<1200)return;
-    unifiedVoiceBusy=true;
-    setVoiceAssistantState('thinking','⏳ Transcription micro…');
-    try{
-     const buf=await blob.arrayBuffer();
-     const bytes=new Uint8Array(buf);
-     let bin='';for(let i=0;i<bytes.length;i++)bin+=String.fromCharCode(bytes[i]);
-     const b64=btoa(bin);
-     const tr=await DESKTOP.sttTranscribe({audioBase64:b64,mimeType:'audio/webm',language:'fr'});
-     console.log('[UnifiedVoice] STT result:',tr);
-     unifiedVoiceBusy=false;
-     if(tr&&tr.ok&&tr.text&&tr.text.length>=2){
-      await handleUnifiedUserText(tr.text);
-     }else{
-      if(tr&&tr.error)console.warn('[UnifiedSTT]',tr.error);
-      if(unifiedVoiceActive)setVoiceAssistantState('listening','🎙️ Écoute micro active — parle à Sarra…');
-     }
-    }catch(e){
-     console.warn('[UnifiedSTT]',e);
-     unifiedVoiceBusy=false;
+  const proc=ctx.createScriptProcessor(4096,1,1);
+  unifiedVoiceRec=proc;
+  let preRing=[],recorded=[],recording=false,lastLoud=0,recStart=0;
+  const flushSpeech=async(chunksToSend)=>{
+   let total=0;for(const c of chunksToSend)total+=c.length;
+   const durMs=Math.round((total/ctx.sampleRate)*1000);
+   if(durMs<450)return;
+   const merged=new Float32Array(total);
+   let off=0;for(const c of chunksToSend){merged.set(c,off);off+=c.length}
+   unifiedVoiceBusy=true;
+   setVoiceAssistantState('thinking','⏳ Transcription micro…');
+   try{
+    const b64=encodePcm16ToWavBase64(merged,ctx.sampleRate);
+    const tr=await DESKTOP.sttTranscribe({audioBase64:b64,mimeType:'audio/wav',language:'fr'});
+    console.log('[UnifiedVoice] STT wav',durMs+'ms ->',tr);
+    unifiedVoiceBusy=false;
+    if(tr&&tr.ok&&tr.text&&tr.text.length>=2){
+     await handleUnifiedUserText(tr.text);
+    }else{
+     if(tr&&tr.error)console.warn('[UnifiedSTT]',tr.error);
      if(unifiedVoiceActive)setVoiceAssistantState('listening','🎙️ Écoute micro active — parle à Sarra…');
     }
-   };
-   mr.start();
-  };
-  const loop=()=>{
-   if(!unifiedVoiceActive)return;
-   unifiedMicRaf=requestAnimationFrame(loop);
-   if(unifiedVoiceBusy)return;
-   analyser.getFloatTimeDomainData(data);
-   let sum=0;for(let i=0;i<data.length;i++)sum+=data[i]*data[i];
-   const rms=Math.sqrt(sum/data.length);
-   const now=performance.now();
-   if(rms>0.008){
-    lastLoud=now;
-    if(!recording){startRec();setVoiceAssistantState('listening','🎙️ Parole détectée…');}
-   }else if(recording&&(now-lastLoud>1000||now-recStart>10000)){
-    try{if(unifiedVoiceRec&&unifiedVoiceRec.state==='recording')unifiedVoiceRec.stop()}catch(_e){}
+   }catch(e){
+    console.warn('[UnifiedSTT]',e);
+    unifiedVoiceBusy=false;
+    if(unifiedVoiceActive)setVoiceAssistantState('listening','🎙️ Écoute micro active — parle à Sarra…');
    }
   };
-  loop();
+  proc.onaudioprocess=(ev)=>{
+   if(!unifiedVoiceActive||unifiedVoiceBusy)return;
+   const input=ev.inputBuffer.getChannelData(0);
+   const copy=new Float32Array(input.length);copy.set(input);
+   let sum=0;for(let i=0;i<copy.length;i++)sum+=copy[i]*copy[i];
+   const rms=Math.sqrt(sum/copy.length);
+   const now=performance.now();
+   if(!recording){
+    preRing.push(copy);if(preRing.length>2)preRing.shift();
+    if(rms>0.015){
+     recording=true;recStart=now;lastLoud=now;
+     recorded=preRing.slice();preRing=[];
+     setVoiceAssistantState('listening','🎙️ Parole détectée…');
+    }
+   }else{
+    recorded.push(copy);
+    if(rms>0.015)lastLoud=now;
+    if(now-lastLoud>1100||now-recStart>10000){
+     recording=false;
+     const batch=recorded;recorded=[];
+     void flushSpeech(batch);
+    }
+   }
+  };
+  src.connect(proc);
+  proc.connect(ctx.destination);
  }catch(err){
   stopUnifiedVoiceConversation('Micro refusé ou indisponible.');
  }
