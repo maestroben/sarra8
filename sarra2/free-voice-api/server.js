@@ -498,11 +498,11 @@ const server = http.createServer(async (req, res) => {
             contents: [{
               role: "user",
               parts: [
-                { text: "Transcris exactement ce qui est dit dans cet audio en français. Renvoie uniquement la transcription brute, sans guillemets, sans commentaire. Si aucun mot intelligible n'est prononcé, renvoie une chaîne vide." },
+                { text: "Transcris exactement en français les paroles prononcées dans cet audio. Renvoie uniquement le texte parlé, sans guillemets." },
                 { inlineData: { mimeType, data: audioBase64 } },
               ],
             }],
-            generationConfig: { temperature: 0.0 },
+            generationConfig: { temperature: 0.0, thinkingConfig: { thinkingBudget: 0 } },
           }),
           signal: AbortSignal.timeout(20000),
         });
