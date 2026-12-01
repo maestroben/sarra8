@@ -228,10 +228,14 @@ async function routeSpeech(res, body, query, allowedIds = null) {
     return res.end(wav);
   }
 
-  /* Tentative en cascade (failover) */
+  /* Tentative en cascade (failover) : fournisseur demandé en tête, puis tous les autres en secours */
   const attempts = [];
-  const wanted = body.provider ? chain.filter((c) => c.provider.id === body.provider) : chain;
-  for (const candidate of (wanted.length ? wanted : chain)) {
+  const modelPrefix = typeof body.model === "string" && body.model.includes("/") ? body.model.split("/")[0].trim() : "";
+  const preferredId = body.provider || modelPrefix;
+  const preferred = preferredId ? chain.filter((c) => c.provider.id === preferredId) : [];
+  const rest = preferredId ? chain.filter((c) => c.provider.id !== preferredId) : chain;
+  const orderedChain = [...preferred, ...rest];
+  for (const candidate of orderedChain) {
     const p = candidate.provider;
     const result = await forwardTts(p, {
       key: store.revealKey(p.id),
