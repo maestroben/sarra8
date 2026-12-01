@@ -491,24 +491,29 @@ const server = http.createServer(async (req, res) => {
         return json(res, 402, { error: { message: "Clé Google AI Studio requise dans Free-Voice-API pour la transcription micro." } });
       }
       try {
-        const gRes = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", {
-          method: "POST",
-          headers: { "x-goog-api-key": aiStudioKey, "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{
-              role: "user",
-              parts: [
-                { text: "Transcris exactement en français les paroles prononcées dans cet audio. Renvoie uniquement le texte parlé, sans guillemets." },
-                { inlineData: { mimeType, data: audioBase64 } },
-              ],
-            }],
-            generationConfig: { temperature: 0.0, thinkingConfig: { thinkingBudget: 0 } },
-          }),
-          signal: AbortSignal.timeout(20000),
-        });
-        const gData = await gRes.json().catch(() => ({}));
-        if (!gRes.ok) {
-          return json(res, gRes.status, { error: { message: gData?.error?.message || `HTTP ${gRes.status}` } });
+        const sttModels = ["gemini-3.8-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"];
+        let gRes = null, gData = {};
+        for (const m of sttModels) {
+          gRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
+            method: "POST",
+            headers: { "x-goog-api-key": aiStudioKey, "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{
+                role: "user",
+                parts: [
+                  { text: "Transcris exactement en français les paroles prononcées dans cet audio. Renvoie uniquement le texte parlé, sans guillemets." },
+                  { inlineData: { mimeType, data: audioBase64 } },
+                ],
+              }],
+              generationConfig: { temperature: 0.0 },
+            }),
+            signal: AbortSignal.timeout(20000),
+          });
+          gData = await gRes.json().catch(() => ({}));
+          if (gRes.ok) break;
+        }
+        if (!gRes || !gRes.ok) {
+          return json(res, gRes ? gRes.status : 502, { error: { message: gData?.error?.message || `HTTP ${gRes ? gRes.status : 502}` } });
         }
         const cand = gData?.candidates?.[0] || {};
         const text = (cand?.content?.parts || []).map((pt) => pt.text || "").join("").trim();
@@ -537,7 +542,7 @@ const server = http.createServer(async (req, res) => {
       if (aiStudioKey && userText) {
         try {
           const reqModel = String(body?.model || "").replace(/^google-ai-studio\//i, "");
-          const chatModel = /^gemini-/i.test(reqModel) && !/tts/i.test(reqModel) ? reqModel : "gemini-2.5-flash";
+          const chatModel = /^gemini-/i.test(reqModel) && !/tts/i.test(reqModel) && reqModel !== "gemini-2.5-flash" ? reqModel : "gemini-3.8-flash";
           const sysMsg = msgs.find((m) => m && m.role === "system" && m.content);
           const contents = msgs
             .filter((m) => m && (m.role === "user" || m.role === "assistant") && m.content)
