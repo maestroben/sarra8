@@ -291,6 +291,12 @@
           <button type="button" class="btn" id="test-model-log-btn" title="Afficher/masquer le journal détaillé des tests">Log</button>
         </div>
         <div class="hint" id="test-model-msg"></div>
+        <div style="margin-top:8px;">
+          <span style="display:block;font-size:12px;margin-bottom:4px;">Voix du modèle</span>
+          <select id="voiceName" style="width:100%;">
+            <option value="">Auto (voix par défaut du modèle)</option>
+          </select>
+        </div>
         <div id="test-model-log-box" style="display:none;margin-top:8px;background:rgba(15,23,42,.92);color:#e2e8f0;border:1px solid rgba(148,163,184,.35);border-radius:8px;padding:8px;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px;">
             <span style="font-size:11px;font-weight:600;color:#93c5fd;">Journal de diagnostic des tests de modèle</span>
@@ -461,7 +467,7 @@
 
 <footer>
   <div class="status" id="footer-status">Prêt.</div>
-  <button type="button" class="ghost" id="btn-reload">Recharger</button>
+  <button type="button" class="ghost" id="btn-close">Fermer</button>
   <button type="button" class="pri" id="btn-save">Enregistrer</button>
 </footer>
 
@@ -511,7 +517,7 @@ const api = (() => {
 
 const $ = (id) => document.getElementById(id);
 const els = {
-  avatarName: $('avatarName'), userName: $('userName'), provider: $('provider'), model: $('model'),
+  avatarName: $('avatarName'), userName: $('userName'), provider: $('provider'), model: $('model'), voiceName: $('voiceName'),
   geminiApiKey: $('geminiApiKey'), unifiedApiKey: $('unifiedApiKey'), unifiedApiUrl: $('unifiedApiUrl'),
   temperature: $('temperature'), contextExchanges: $('contextExchanges'),
   coreDirectives: $('coreDirectives'), directivesCount: $('directives-count'),
@@ -623,6 +629,7 @@ function readForm() {
       reasoning: (els.unifiedApiKey && els.unifiedApiKey.value.trim()) ? 'unified' : 'gemini',
       voice: (els.unifiedApiKey && els.unifiedApiKey.value.trim()) ? 'unified' : (state && state.engines ? state.engines.voice : 'gemini'),
       model: els.model.value.trim() || 'gemini-2.5-flash',
+      voiceName: els.voiceName ? els.voiceName.value.trim() : '',
       temperature: Number(els.temperature.value),
       contextExchanges: Number(els.contextExchanges.value)
     },
@@ -881,13 +888,74 @@ function bind() {
     });
   });
 
+  const VOICE_PRESETS = {
+    'google-ai-studio': [
+      { value: 'Kore', label: 'Kore — Féminine naturelle (Gemini, défaut)' },
+      { value: 'Aoede', label: 'Aoede — Féminine douce (Gemini)' },
+      { value: 'Zephyr', label: 'Zephyr — Féminine vive (Gemini)' },
+      { value: 'Leda', label: 'Leda — Féminine posée (Gemini)' },
+      { value: 'Puck', label: 'Puck — Masculine dynamique (Gemini)' },
+      { value: 'Charon', label: 'Charon — Masculine grave (Gemini)' },
+      { value: 'Fenrir', label: 'Fenrir — Masculine chaleureuse (Gemini)' },
+      { value: 'Orus', label: 'Orus — Masculine claire (Gemini)' },
+    ],
+    elevenlabs: [
+      { value: '21m00Tcm4TlvDq8ikWAM', label: 'Rachel — Féminine naturelle (ElevenLabs, défaut)' },
+      { value: 'EXAVITQu4vr4xnSDxMaL', label: 'Sarah — Féminine douce (ElevenLabs)' },
+      { value: 'MF3mGyEYCl7XYWbV9V6O', label: 'Elli — Féminine jeune (ElevenLabs)' },
+      { value: 'pNInz6obpgDQGcFmaJgB', label: 'Adam — Masculine profonde (ElevenLabs)' },
+      { value: 'TxGEqnHWrfWFTfGW9XjX', label: 'Josh — Masculine fluide (ElevenLabs)' },
+    ],
+    murf: [
+      { value: 'en-US-ken', label: 'Ken (Murf, défaut)' },
+      { value: 'fr-FR-adélie', label: 'Adélie — Français (Murf)' },
+      { value: 'fr-FR-maxime', label: 'Maxime — Français (Murf)' },
+    ],
+    sarvam: [
+      { value: 'anushka', label: 'Anushka (Sarvam, défaut)' },
+      { value: 'meera', label: 'Meera (Sarvam)' },
+      { value: 'arvind', label: 'Arvind (Sarvam)' },
+    ],
+  };
+
+  function populateVoiceOptions(preferredVoice) {
+    const sel = els.voiceName;
+    if (!sel) return;
+    const mVal = String(els.model && els.model.value || '').toLowerCase();
+    const pVal = String(els.provider && els.provider.value || '').toLowerCase();
+    let providerKey = '';
+    if (mVal.startsWith('google-ai-studio/') || pVal.includes('google-ai-studio')) providerKey = 'google-ai-studio';
+    else if (mVal.startsWith('elevenlabs/') || pVal.includes('elevenlabs')) providerKey = 'elevenlabs';
+    else if (mVal.startsWith('murf/') || pVal.includes('murf')) providerKey = 'murf';
+    else if (mVal.startsWith('sarvam/') || pVal.includes('sarvam')) providerKey = 'sarvam';
+
+    const list = providerKey && VOICE_PRESETS[providerKey]
+      ? VOICE_PRESETS[providerKey]
+      : [...VOICE_PRESETS['google-ai-studio'], ...VOICE_PRESETS.elevenlabs];
+
+    const current = preferredVoice !== undefined ? preferredVoice : sel.value;
+    sel.innerHTML = '<option value="">Auto (voix par défaut du modèle)</option>';
+    for (const v of list) {
+      const opt = document.createElement('option');
+      opt.value = v.value;
+      opt.textContent = v.label;
+      sel.appendChild(opt);
+    }
+    if (current && Array.from(sel.options).some((o) => o.value === current)) {
+      sel.value = current;
+    } else {
+      sel.value = '';
+    }
+  }
+  els.model?.addEventListener('change', () => populateVoiceOptions());
+  els.provider?.addEventListener('change', () => populateVoiceOptions());
+  populateVoiceOptions();
+
   $('btn-save').addEventListener('click', () => save(false));
   $('save-defaults').addEventListener('click', () => save(true));
-  $('btn-reload').addEventListener('click', async () => {
-    await refreshState();
-    await refreshHistory();
-    await refreshTts();
-    status('Formulaire rechargé depuis state.json.');
+  $('btn-close')?.addEventListener('click', () => {
+    if (api && typeof api.closeSettings === 'function') api.closeSettings();
+    else window.close();
   });
 
   $('toggle-key').addEventListener('click', () => {
@@ -1008,6 +1076,7 @@ function bind() {
         apiKey: key,
         baseUrl,
         model: selectedModel,
+        voice: (els.voiceName && els.voiceName.value) || undefined,
         text: `Bonjour, test du modèle vocal ${selectedModel === 'auto' ? 'automatique' : selectedModel.split('/').pop()}.`,
       });
       const ms = Math.round(performance.now() - t0);
