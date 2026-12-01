@@ -2913,12 +2913,16 @@ async function startUnifiedVoiceConversation(){
     const tr=await DESKTOP.sttTranscribe({audioBase64:b64,mimeType:'audio/wav',language:'fr'});
     console.log('[UnifiedVoice] STT wav',durMs+'ms rmsMax='+rmsMax.toFixed(4)+' ->',JSON.stringify(tr));
     unifiedVoiceBusy=false;
-    if(tr&&tr.ok&&tr.text&&tr.text.length>=2){
-     await handleUnifiedUserText(tr.text);
-    }else{
-     if(tr&&tr.error)console.warn('[UnifiedSTT]',tr.error);
-     if(unifiedVoiceActive)setVoiceAssistantState('listening','🎙️ Écoute micro active — parle à Sarra…');
-    }
+     if(tr&&tr.ok&&tr.text&&tr.text.length>=2){
+      await handleUnifiedUserText(tr.text);
+     }else{
+      if(tr&&tr.error){
+       console.warn('[UnifiedSTT]',tr.error);
+       if(unifiedVoiceActive)setVoiceAssistantState('listening','⚠️ STT : '+String(tr.error).slice(0,80));
+      }else if(unifiedVoiceActive){
+       setVoiceAssistantState('listening','🎙️ Écoute micro active — parle à Sarra…');
+      }
+     }
    }catch(e){
     console.warn('[UnifiedSTT]',e);
     unifiedVoiceBusy=false;
