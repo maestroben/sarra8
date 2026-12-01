@@ -1407,6 +1407,16 @@ if (!gotLock) {
     toggleSettingsWindow(true);
   });
 
+  app.on('browser-window-created', (_ev, win) => {
+    win.webContents.on('before-input-event', (event, input) => {
+      if (input.type === 'keyDown' && (input.key === 'F12' || (input.control && input.shift && input.key.toLowerCase() === 'i'))) {
+        event.preventDefault();
+        if (win.webContents.isDevToolsOpened()) win.webContents.closeDevTools();
+        else win.webContents.openDevTools({ mode: 'detach' });
+      }
+    });
+  });
+
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
     createSplashWindow();

@@ -2896,6 +2896,7 @@ async function startUnifiedVoiceConversation(){
      let bin='';for(let i=0;i<bytes.length;i++)bin+=String.fromCharCode(bytes[i]);
      const b64=btoa(bin);
      const tr=await DESKTOP.sttTranscribe({audioBase64:b64,mimeType:'audio/webm',language:'fr'});
+     console.log('[UnifiedVoice] STT result:',tr);
      unifiedVoiceBusy=false;
      if(tr&&tr.ok&&tr.text&&tr.text.length>=2){
       await handleUnifiedUserText(tr.text);
