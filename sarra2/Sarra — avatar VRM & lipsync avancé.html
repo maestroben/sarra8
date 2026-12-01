@@ -2896,7 +2896,12 @@ async function startUnifiedVoiceConversation(){
   unifiedVoiceRec=proc;
   let preRing=[],recorded=[],recording=false,lastLoud=0,recStart=0;
   const flushSpeech=async(chunksToSend)=>{
-   let total=0;for(const c of chunksToSend)total+=c.length;
+   let total=0,rmsMax=0;
+   for(const c of chunksToSend){
+    total+=c.length;
+    let s=0;for(let i=0;i<c.length;i++)s+=c[i]*c[i];
+    const r=Math.sqrt(s/c.length);if(r>rmsMax)rmsMax=r;
+   }
    const durMs=Math.round((total/ctx.sampleRate)*1000);
    if(durMs<450)return;
    const merged=new Float32Array(total);
@@ -2906,7 +2911,7 @@ async function startUnifiedVoiceConversation(){
    try{
     const b64=encodePcm16ToWavBase64(merged,ctx.sampleRate);
     const tr=await DESKTOP.sttTranscribe({audioBase64:b64,mimeType:'audio/wav',language:'fr'});
-    console.log('[UnifiedVoice] STT wav',durMs+'ms ->',tr);
+    console.log('[UnifiedVoice] STT wav',durMs+'ms rmsMax='+rmsMax.toFixed(4)+' ->',JSON.stringify(tr));
     unifiedVoiceBusy=false;
     if(tr&&tr.ok&&tr.text&&tr.text.length>=2){
      await handleUnifiedUserText(tr.text);

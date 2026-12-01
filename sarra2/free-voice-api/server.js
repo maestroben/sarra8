@@ -510,8 +510,17 @@ const server = http.createServer(async (req, res) => {
         if (!gRes.ok) {
           return json(res, gRes.status, { error: { message: gData?.error?.message || `HTTP ${gRes.status}` } });
         }
-        const text = (gData?.candidates?.[0]?.content?.parts || []).map((pt) => pt.text || "").join("").trim();
-        return json(res, 200, { ok: true, text });
+        const cand = gData?.candidates?.[0] || {};
+        const text = (cand?.content?.parts || []).map((pt) => pt.text || "").join("").trim();
+        return json(res, 200, {
+          ok: true,
+          text,
+          debug: {
+            audioBytes: Buffer.from(audioBase64, "base64").length,
+            finishReason: cand.finishReason || null,
+            blockReason: gData?.promptFeedback?.blockReason || null,
+          },
+        });
       } catch (e) {
         return json(res, 502, { error: { message: e && e.message ? e.message : String(e) } });
       }
