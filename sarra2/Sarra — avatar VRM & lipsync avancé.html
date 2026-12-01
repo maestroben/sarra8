@@ -2852,17 +2852,18 @@ function stopUnifiedVoiceConversation(msg){
  if(unifiedMicStream){try{unifiedMicStream.getTracks().forEach(t=>t.stop())}catch(_e){}unifiedMicStream=null}
  if(unifiedMicCtx){try{unifiedMicCtx.close()}catch(_e){}unifiedMicCtx=null}
  const bar=document.getElementById('unified-prompt-bar');
- if(bar)bar.style.display='none';
+ if(bar)bar.remove();
  voiceAssistant.enabled=false;
  setVoiceAssistantState('idle',msg||'Conversation vocale unifiée arrêtée.');
 }
 async function startUnifiedVoiceConversation(){
  if(unifiedVoiceActive){stopUnifiedVoiceConversation();return}
  unifiedVoiceActive=true;unifiedVoiceBusy=false;voiceAssistant.enabled=true;
- setVoiceAssistantState('listening','🎙️ Écoute micro active (Clé API Unifiée)…');
- ensureUnifiedPromptBar();
+ const oldBar=document.getElementById('unified-prompt-bar');
+ if(oldBar)oldBar.remove();
+ setVoiceAssistantState('listening','🎙️ Écoute micro active — parle à Sarra…');
  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
-  setVoiceAssistantState('listening','Micro indisponible — écris ci-dessus.');
+  stopUnifiedVoiceConversation('Micro indisponible.');
   return;
  }
  try{
@@ -2886,9 +2887,9 @@ async function startUnifiedVoiceConversation(){
     recording=false;
     if(!unifiedVoiceActive||!chunks.length)return;
     const blob=new Blob(chunks,{type:mimeType});
-    if(blob.size<1800)return;
+    if(blob.size<1200)return;
     unifiedVoiceBusy=true;
-    setVoiceAssistantState('thinking','Transcription micro…');
+    setVoiceAssistantState('thinking','⏳ Transcription micro…');
     try{
      const buf=await blob.arrayBuffer();
      const bytes=new Uint8Array(buf);
@@ -2898,12 +2899,14 @@ async function startUnifiedVoiceConversation(){
      unifiedVoiceBusy=false;
      if(tr&&tr.ok&&tr.text&&tr.text.length>=2){
       await handleUnifiedUserText(tr.text);
-     }else if(unifiedVoiceActive){
-      setVoiceAssistantState('listening','🎙️ Écoute micro active (Clé API Unifiée)…');
+     }else{
+      if(tr&&tr.error)console.warn('[UnifiedSTT]',tr.error);
+      if(unifiedVoiceActive)setVoiceAssistantState('listening','🎙️ Écoute micro active — parle à Sarra…');
      }
-    }catch(_e){
+    }catch(e){
+     console.warn('[UnifiedSTT]',e);
      unifiedVoiceBusy=false;
-     if(unifiedVoiceActive)setVoiceAssistantState('listening','🎙️ Écoute micro active (Clé API Unifiée)…');
+     if(unifiedVoiceActive)setVoiceAssistantState('listening','🎙️ Écoute micro active — parle à Sarra…');
     }
    };
    mr.start();
@@ -2916,16 +2919,16 @@ async function startUnifiedVoiceConversation(){
    let sum=0;for(let i=0;i<data.length;i++)sum+=data[i]*data[i];
    const rms=Math.sqrt(sum/data.length);
    const now=performance.now();
-   if(rms>0.022){
+   if(rms>0.008){
     lastLoud=now;
-    if(!recording){startRec();setVoiceAssistantState('listening','🎙️ Je t’écoute…');}
-   }else if(recording&&(now-lastLoud>1100||now-recStart>12000)){
+    if(!recording){startRec();setVoiceAssistantState('listening','🎙️ Parole détectée…');}
+   }else if(recording&&(now-lastLoud>1000||now-recStart>10000)){
     try{if(unifiedVoiceRec&&unifiedVoiceRec.state==='recording')unifiedVoiceRec.stop()}catch(_e){}
    }
   };
   loop();
  }catch(err){
-  setVoiceAssistantState('listening','Micro non autorisé — écris ci-dessus.');
+  stopUnifiedVoiceConversation('Micro refusé ou indisponible.');
  }
 }
 async function startLiveConversation(){

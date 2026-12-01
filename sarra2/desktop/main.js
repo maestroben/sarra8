@@ -991,7 +991,9 @@ function registerIpc() {
       }
 
       let result = null;
-      const wantsScreen = payload.includeScreen === true || screenVision.isEnabled();
+      const hasUnifiedKey = Boolean(String(store.state.unifiedApiKey || '').trim());
+      const hasGeminiKey = Boolean(String(store.state.geminiApiKey || '').trim());
+      const wantsScreen = (payload.includeScreen === true || screenVision.isEnabled()) && (!hasUnifiedKey || hasGeminiKey);
       if (wantsScreen) {
         try {
           const cap = await screenVision.capturePrimaryScreen();
