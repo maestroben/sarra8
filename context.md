@@ -1,198 +1,134 @@
-# context.md — Référence absolue du projet Sarra-Final
+# Contexte du projet — Sarra-Final
 
-> Mis à jour le 26/11/2026 à partir des sources réelles.
-> Sources : `main.js`, `preload.cjs`, `server.js`, `index.html`, `index.mjs`, `package.json`, `vite.config.js`, `.env` (sans exposition des secrets), `start.bat`.
-> ⚠️ **Mode courant = DÉMO DIRECTE** : le frontend appelle Gemini directement. Le backend Express existe toujours mais **n'est plus utilisé** par la conversation ni par le TTS.
+> État des lieux du dépôt au **1 décembre 2026**, établi à partir du code présent dans cette branche. Ce document est un aide-mémoire technique : le code fait foi si une information diverge.
 
----
+## Résumé
 
-## 1. Architecture Globale
+Sarra-Final est une application de bureau Electron pour Windows (et potentiellement d’autres plateformes) qui affiche un avatar 3D VRM dans une fenêtre overlay transparente. L’interface est rendue avec Three.js et `@pixiv/three-vrm`. La conversation du frontend appelle directement les fournisseurs d’IA ; un serveur Express local fournit entre autres la synthèse vocale locale, la capture d’écran et des actions de navigation.
 
-```
- Electron MAIN (main.js, ESM)
- ├─ screen.getPrimaryDisplay() → BrowserWindow plein écran (x:0,y:0,w,h écran)
- ├─ transparent / frame:false / alwaysOnTop + 'screen-saver' / skipTaskbar
- ├─ focusable:true / hasShadow:false / resizable:false / movable:false
- ├─ webPreferences : nodeIntegration:false, contextIsolation:true,
- │    sandbox:false (Web Speech API), webSecurity:true, preload.cjs, webgl:true
- ├─ PAS de setIgnoreMouseEvents (click-through via CSS frontend)
- ├─ navigation verrouillée (will-navigate + setWindowOpenHandler deny)
- ├─ loadURL http://localhost:5173/ en dev, repli dist/index.html (file://)
- └─ globalShortcut Ctrl+Shift+K → IPC 'toggle-config-panel'
-        │
-        ▼
- preload.cjs (contextBridge)
- └─ window.sarraAPI.onToggleConfig(callback)  ← seul canal exposé
-        │
-        ▼
- RENDERER (index.html + index.mjs, servi par Vite 5173)
- ├─ Three.js / @pixiv/three-vrm : sarra7.vrm (VRM 1.0, 70 blendshapes)
- │   ├─ Renderer : alpha:true, antialias, ACESFilmicToneMapping, exposure 1.0,
- │   │             SRGBColorSpace, PCFSoftShadowMap
- │   ├─ Scène : background = null (transparence), RoomEnvironment + PMREM → environment
- │   ├─ Éclairage studio : Hemisphere + Directional(key, shadows) + Spot(rim)
- │   ├─ Matériaux : castShadow/receiveShadow, roughness >= 0.4 (PBR)
- │   └─ idle / clignement / regard / frameAvatar (tête)  ← INTACT
- ├─ UI overlay : #avatar-container, #mic-btn (ENFANT, bottom-center),
- │               #config-panel v2, #onboarding-modal
- ├─ Interaction : initAdvancedInteraction() → drag moitié haute (grab),
- │                resize coin bas-droit (nwse-resize), min 200x200
- ├─ Persistance : saveAvatarState()/restoreAvatarState() → 'sarra_window_state'
- ├─ Micro : SpeechRecognition fr-FR → window.askSarraDirect(text)
- ├─ Mémoire : avatarMemory (10 échanges max) → addMemory/getMemoryContext
- ├─ Panneau v2 : 6 onglets (IA, Voix, Lipsync, Émotions, Directives, Mémoire),
- │               glassmorphism, providers, tests API, calibration, presets, reset usine
- └─ askSarraDirect() → callGeminiDirect() → Gemini REST (v1beta)
-        │
-        ├─ Raisonnement : gemini-3.8-flash (défaut) → fallback gemini-3.1-flash-lite
-        │   sur AbortError / 503 / 429 / 404 ; directives injectées en systemInstruction
-        │
-        └─ TTS : Gemini TTS (gemini-2.5-flash-preview-tts, voix Kore par défaut)
-            PCM16 → WAV → Audio ; fallback navigateur / ElevenLabs si sélectionné
-        │
-        ▼
- API GOOGLE GEMINI / ELEVENLABS / GROQ / OPENROUTER (HTTPS direct depuis le renderer)
-        │
-        ▼
- Node Backend (server.js) — OPTIONNEL, API ONLY, 127.0.0.1:3000
- ├─ / → JSON informatif ; /api/health ; /api/chat ; /api/test-key
- ├─ Sécurité : CORS strict, X-Sarra-Client, rate-limit 30/min, loopback, 404 JSON
- └─ Non démarré par start.bat en mode démo
+Le dépôt ne contient pas de README à la racine. Les principaux points d’entrée sont `main.js`, `preload.cjs`, `index.html`, `index.mjs` et `server.js`.
+
+## Architecture et flux
+
+```text
+Electron (main.js)
+  ├─ fenêtre overlay transparente, always-on-top
+  ├─ raccourcis globaux et IPC sécurisé
+  └─ charge Vite en développement / dist/index.html en production
+       │
+       ├─ preload.cjs : expose window.sarraAPI via contextBridge
+       └─ UI (index.html + index.mjs)
+            ├─ Three.js / VRM : public/sarra7.vrm
+            ├─ micro, VAD, chat, mémoire et configuration
+            ├─ appels IA directs depuis le renderer (Gemini, Groq, OpenRouter)
+            ├─ TTS distant (Gemini / ElevenLabs) et voix navigateur
+            └─ appels au backend local pour TTS Supertonic, capture et actions
+
+Express (server.js, 127.0.0.1:3000)
+  ├─ /api/health, /api/chat, /api/test-key
+  ├─ /api/screenshot, /api/action, /api/tts
+  └─ contrôle d’accès client, CORS, limites de débit
 ```
 
-### Démarrage (`start.bat` — mode démo)
-1. `npm install`
-2. Libération du port **5173** uniquement (3000 libéré aussi si option `--api`)
-3. `npm run dev` (Vite 5173)
-4. `NODE_ENV=development npm run electron-dev` (overlay)
-5. La clé Gemini se saisit dans le panneau `Ctrl+Shift+K` → onglet IA (ou `localStorage.apiKey`).
+### Frontend et avatar
 
----
+- `index.html` porte la structure et les styles de l’overlay et du panneau de configuration.
+- `index.mjs` contient le renderer et l’essentiel de la logique : chargement VRM, animation idle, lipsync, micro/VAD, appels IA, TTS, mémoire, configuration et interactions.
+- L’avatar par défaut est `./sarra7.vrm`, servi depuis `public/sarra7.vrm`; une autre URL peut être passée par `?avatar=...`.
+- Le renderer inclut Three.js, les utilitaires VRM, animation faciale/lipsync et gestion du fond transparent.
+- Le micro démarre en écoute continue avec détection d’activité vocale (VAD) ; le bouton sert à couper/rétablir l’écoute.
+- La capture d’écran peut passer par l’IPC Electron, avec repli sur `/api/screenshot`. L’image est réduite avant d’être transmise à l’IA.
+- Les actions de recherche/ouverture passent par `/api/action`. Ne pas traiter un texte de confirmation de l’IA comme preuve d’exécution : le frontend attend un appel d’outil et le résultat de l’API.
 
-## 2. État Actuel — Fonctionnalités opérationnelles
+### Electron et sécurité
 
-| Domaine | État | Détail |
-|---|---|---|
-| Rendu VRM | ✅ | VRM 1.0, 70 blendshapes, cadrage gros plan tête (`frameAvatar`) |
-| Rendu cinéma | ✅ | ACESFilmic, sRGB, MSAA, PCFSoft, IBL RoomEnvironment/PMREM, 3 lumières, roughness plancher |
-| Transparence | ✅ | `alpha:true`, `clearAlpha 0`, `scene.background === null` |
-| Overlay Electron | ✅ | Plein écran, always-on-top `screen-saver`, sans bordure/ombre, skipTaskbar |
-| Click-through | ⚠️ partiel | CSS `pointer-events:none` sur `html/body`, `auto` sur avatar/micro/panneau. Sans `setIgnoreMouseEvents`, les clics sur zones vides sont absorbés par la fenêtre Electron |
-| Drag / Resize | ✅ | Haut = `grab` + déplacement ; bas-droit (>70 %) = `nwse-resize` ; min 200×200 |
-| Micro ancré | ✅ | `#mic-btn` enfant du conteneur, `bottom:-18px`, 48×48, centré, suit drag/resize |
-| Persistance fenêtre | ✅ | `sarra_window_state = {x,y,w,h}`, restaurée avant `initAdvancedInteraction()` |
-| Reconnaissance vocale | ✅ | Web Speech API `fr-FR`, repli propre si indisponible (micro grisé, titre « Micro désactivé ») |
-| Conversation directe | ✅ | `askSarraDirect()` → Gemini REST, réponse → `speakWithBestVoice()` → lipsync |
-| Exposition globale | ✅ | `window.askSarra`, `window.askSarraDirect`, `window.speakWithBestVoice` |
-| Mémoire | ✅ | `avatarMemory`, 10 échanges max, envoyée dans le prompt via le contexte |
-| État de connexion | ⛔ retiré | Badge/health-check désactivés en mode démo (plus de backend) |
-| Mode dégradé | ✅ | Si Gemini échoue → voix de secours ; si TTS échoue → voix navigateur |
-| Providers IA | ✅ | Gemini (défaut), Groq (Llama 3.3 70B), OpenRouter — cartes cliquables + tests |
-| Providers TTS | ✅ | Gemini TTS (défaut, Kore), ElevenLabs, Navigateur — cartes cliquables + tests |
-| Panneau v2 | ✅ | 6 onglets, glassmorphism, sliders live, presets de directives, compteur 2000, calibration auto/manuelle, mémoire, réglages usine |
-| Sécurité Electron | ✅ | preload/CSP, navigation restreinte, pas de Node dans le renderer |
-| Backend API-only | ✅ | `server.js` conservé mais **non requis** en démo |
+- `main.js` crée une fenêtre sans cadre, transparente, always-on-top, non redimensionnable nativement.
+- En développement, Electron charge `http://localhost:5173/`; sinon il ouvre `dist/index.html` avec `file://`.
+- `preload.cjs` expose `window.sarraAPI` via `contextBridge`. `nodeIntegration` est désactivé et `contextIsolation` activé.
+- Canaux exposés : bascule du panneau, capture d’écran, ouverture de liens approuvés, click-through OS, minimisation et fermeture.
+- Le raccourci du panneau est `Ctrl+Shift+K`. D’autres raccourcis de développement/fermeture sont définis dans `main.js`.
+- La fenêtre reçoit les événements de click-through via `setIgnoreMouseEvents`; l’état est piloté depuis `index.mjs` selon les zones survolées.
+- `index.html` définit une CSP restrictive. Avant toute modification de sécurité ou d’IPC, vérifier ensemble `main.js`, `preload.cjs` et la CSP.
 
----
+### Modèles et fournisseurs
 
-## 3. Contraintes Techniques
+- La conversation standard (`askSarraDirect`) appelle les services depuis le renderer, sans passer par `/api/chat` dans le flux normal.
+- Le fournisseur de raisonnement par défaut codé dans `index.mjs` est Gemini, modèle `gemini-3.5-flash-lite`, avec une cascade de secours incluant `gemini-flash-lite-latest` et `gemini-2.5-flash-lite`.
+- Les options alternatives comprennent Groq et OpenRouter. Lorsqu’une image est jointe, Groq est écarté car le code indique qu’il ne traite pas l’image dans ce flux.
+- Les options TTS comprennent Gemini, ElevenLabs, la voix navigateur et le moteur local Supertonic 3. Les modèles Gemini TTS et les voix sélectionnées dépendent des préférences sauvegardées.
+- Les modèles et fallbacks ne sont pas identiques entre frontend et backend : `server.js` utilise ses propres valeurs (`gemini-2.5-flash` et `gemini-3.1-flash-lite`). Toujours vérifier le chemin effectivement utilisé avant de changer un modèle.
+- Une clé de démonstration fictive (`TA_CLE_API_ICI`) est présente dans `index.mjs`. Le code l’ignore et cherche ensuite la clé saisie dans `localStorage`. Ne jamais remplacer cette chaîne par une vraie clé dans un commit ; saisir les clés dans l’interface et ne pas les journaliser.
 
-### Versions clés
-| Composant | Version | Rôle |
-|---|---|---|
-| Electron | ^31.0.0 | Overlay |
-| Three.js | ^0.169.0 | WebGL |
-| @pixiv/three-vrm | ^3.4.2 | VRM 1.0 / MToon |
-| Vite | ^5.4.0 | Dev server + build |
-| @google/genai | ^3.6.1 | SDK (backend optionnel, v1beta) |
-| Express | ^4.21.0 | Backend optionnel |
-| screenshot-desktop | ^1.15.0 | Capture écran (backend optionnel) |
-| Node | v24.22.0 constaté | `AbortSignal.timeout` disponible |
-| electron-store | ^8.1.0 | Déclaré, **non utilisé** |
+### Backend local
 
-### Ports
-- **5173** : Vite (`localhost`, IPv6 `::1`). `main.js` charge `http://localhost:5173/`.
-- **3000** : backend optionnel, `127.0.0.1` uniquement.
-- **Production** : `dist/index.html` via `file://`.
+- `server.js` écoute uniquement sur `127.0.0.1:3000`.
+- Les routes `/api/*` requièrent le header `X-Sarra-Client: sarra-desktop`. CORS et des limites de fréquence sont configurés pour les routes sensibles.
+- Routes : `/api/health`, `/api/chat`, `/api/test-key`, `/api/screenshot`, `/api/action`, `/api/tts`.
+- `/api/tts` utilise `sherpa-onnx-node` et le modèle Supertonic 3, avec cache WAV. L’état de préparation dépend des poids disponibles.
+- `scripts/setup-supertonic3.mjs` télécharge/valide les poids dans `models/supertonic-3` par défaut (somme SHA-256 vérifiée). Les poids sont volumineux : ne pas les ajouter à Git sans raison explicite.
+- Le backend IA `/api/chat` existe toujours, mais le frontend courant effectue sa conversation directement auprès des fournisseurs. Le serveur reste nécessaire pour les fonctions locales qui l’utilisent (notamment TTS local, capture de repli et actions).
 
-### Modèles & clés
-- Raisonnement : `gemini-3.8-flash` (défaut, `DEFAULT_REASONING_MODEL`), fallback `gemini-3.1-flash-lite`.
-  - `gemini-2.5-flash` est **retiré** par Google ; toute valeur obsolète est remplacée.
-- TTS : `gemini-2.5-flash-preview-tts`, voix `Kore` par défaut (Aoede/Puck/Charon disponibles).
-- Providers alternatifs : Groq `llama-3.3-70b-versatile`, OpenRouter `meta-llama/llama-3.3-70b-instruct:free`, ElevenLabs `eleven_multilingual_v2`.
-- `apiVersion: 'v1beta'` obligatoire pour `systemInstruction` et pour le TTS Gemini.
-- Clés : saisies dans le panneau, stockées dans `localStorage` (`apiKey`, `geminiKey`, `geminiTTSKey`, `groqKey`, `openRouterKey`, `elevenlabsKey`). `.env` sert uniquement au backend optionnel.
+## Démarrage et commandes
 
-### Timeouts
-- `CHAT_TIMEOUT_MS = 8000` (fetch Gemini direct).
-- Cascade : budget ~7 s total dans `generateWithFallback`-like loop (`GEMINI_FALLBACK_MODELS_DEMO`, ~3,5 s par tentative).
-- Gemini TTS : 20 s (audio asynchrone).
-- Tests providers : 10 s.
+```sh
+npm install
+npm start                 # launcher.js : backend, Vite puis Electron
+```
 
-### localStorage (clés principales)
-`apiKey`, `geminiKey`, `geminiTTSKey`, `groqKey`, `openRouterKey`, `elevenlabsKey`, `reasoningProvider`, `reasoningModel`, `ttsProvider`, `geminiTTSVoice`, `geminiVoice`, `coreDirectives`, `autoFallback`, `avatarMemory`, `memorySize`, `lipSensitivity`, `lipSpeed`, `lipJaw`, `lipSmoothing`, `lipThreshold`, `lipTeeth`, `emoBlink`, `emoBlinkRate`, `emoNeck`, `emoBreath`, `emoGaze`, `emoBrow`/`emoAngry`, `sarra_window_state`.
+Commandes séparées disponibles :
 
-### CSP
-`connect-src` autorise : `self`, `blob:`, `data:`, `https://generativelanguage.googleapis.com`, `https://api.elevenlabs.io`, `https://api.groq.com`, `https://openrouter.ai`, `localhost:3000`, `127.0.0.1:3000`, `localhost:5173`, `127.0.0.1:5173`, WS 5173. `object-src`, `frame-src`, `base-uri`, `form-action` = `none`.
+```sh
+npm run dev               # Vite, port 5173
+npm run electron-dev      # Electron (attend que Vite soit accessible)
+node server.js            # backend local, port 3000
+npm run build             # build Vite vers dist/
+node scripts/setup-supertonic3.mjs          # télécharger/vérifier les poids TTS
+node scripts/setup-supertonic3.mjs --verify-only
+```
 
-### Limitations connues
-1. Click-through système incomplet (CSS seul).
-2. Web Speech API dépend d'Electron/OS ; sinon micro désactivé.
-3. Clés en clair dans `localStorage` (`electron-store`/`safeStorage` non migrés).
-4. Quota Google : 429 fréquent sur clés gratuites → message vocal de secours.
-5. Gemini TTS peut renvoyer 400 si la clé stockée n'autorise pas le modèle TTS.
-6. `/api/chat` du backend optionnel journalise `req.body` et renvoie `details` en 502 (diagnostic, à désactiver après debug).
-7. MToon reste toon (IBL ne s'applique pas au skin), rendu moins photoréaliste que PBR.
-8. Vite HMR peut recharger la page pendant une requête en cours.
+`npm start` démarre les trois composants dans cet ordre et les arrête ensemble. `start.bat` existe également, mais `launcher.js` est le lanceur Node multiplateforme référencé par le script `start` de `package.json`.
 
----
+## Fichiers importants
 
-## 4. Règles d'Or (non négociables)
-
-1. **Ne jamais modifier** `buildVisemeTrack`, `applyMouthMorphs`, `startThinking`, `updateIdleAnimation`, `frameAvatar`.
-2. **Ne jamais toucher** au renderer ni à l'environment map : `alpha:true`, `background:null`, ACES, sRGB, PMREM/RoomEnvironment.
-3. **Ne jamais modifier** `main.js`, `preload.cjs` ni la CSP sans validation explicite.
-4. **Ne jamais désactiver** le routage IPC via `window.sarraAPI` ni réintroduire `nodeIntegration`/`contextIsolation:false`.
-5. **Ne jamais dépasser** 10 échanges dans `avatarMemory` sans test.
-6. **Toujours conserver** `X-Sarra-Client` sur les appels au backend optionnel et `apiVersion:'v1beta'` côté SDK.
-7. **Toujours conserver** le miroir `apiKey`/`emoAngry` pour le runtime (voix, idle, directives).
-8. **Toujours utiliser** `resolveModel()` côté backend et la whitelist côté frontend pour les modèles.
-9. **Le fond reste transparent** et la fenêtre reste always-on-top.
-10. **Toute nouvelle option du panneau** doit être persistée dans `localStorage` et avoir une valeur par défaut cohérente (Gemini par défaut).
-
----
-
-## 5. Historique des corrections
-
-| Phase | Correction |
+| Fichier | Rôle |
 |---|---|
-| Overlay | Plein écran transparent, IPC Ctrl+Shift+K, drag/resize, micro enfant ancré |
-| Sécurité | preload + CSP + CORS strict + loopback + rate limit + navigation lock |
-| Rendu | ACES/sRGB/MSAA, 3 lumières, IBL PMREM, roughness plancher |
-| Persistance | `sarra_window_state`, restauration au chargement |
-| Voix | `window.askSarra*`, Web Speech fallback, TTS haute qualité (Gemini/ElevenLabs/navigateur) |
-| Panneau v2 | Glassmorphism, 6 onglets, providers, tests, calibration, presets, reset usine |
-| Mode démo | Appel direct Gemini, suppression badge/health-check, timeout 8 s, cascade 503/429/404/abort |
-| Défauts | Gemini raisonnement + Gemini TTS/Kore sélectionnés au premier lancement |
+| `main.js` | Processus principal Electron, fenêtre, raccourcis et handlers IPC |
+| `preload.cjs` | Pont IPC restreint `window.sarraAPI` |
+| `index.html` | Interface, styles, CSP et éléments overlay |
+| `index.mjs` | Renderer, avatar, conversation, micro, lipsync, TTS, mémoire et panneau |
+| `server.js` | API locale Express, TTS local, capture d’écran et actions navigateur |
+| `core-protocol.md` | Spécification de comportement/persona de Sarra |
+| `src/lipsync/` | Modules de lipsync réutilisables |
+| `public/sarra7.vrm` | Avatar VRM chargé par défaut |
+| `scripts/setup-supertonic3.mjs` | Installation et validation des poids TTS locaux |
+| `vite.config.js` | Configuration de Vite (port 5173, hôtes autorisés) |
+| `launcher.js` | Lance et supervise backend, Vite et Electron |
 
----
+`core-protocol.md` décrit les règles/persona attendues, mais le renderer construit son prompt depuis les directives enregistrées dans `localStorage` (`coreDirectives`) et ses valeurs par défaut. Le fichier Markdown n’est pas automatiquement injecté tel quel par le code actuel.
 
-## 6. Validation de référence
+## Données locales et configuration
 
-```powershell
-cd D:\avatar-sarra\Sarra-Final
-node --check main.js
-node --check server.js
-node --check index.mjs
-npm run build
-npm run dev
-npm run electron-dev
-```
+- Les réglages et clés sont principalement conservés dans `localStorage` du renderer Electron : clés fournisseur, modèles, voix, directives, paramètres de lèvres/émotions, mémoire, état du panneau et géométrie de l’avatar.
+- La géométrie de l’avatar est sauvegardée dans `sarra_window_state`.
+- La mémoire de conversation est configurable et plafonnée à 10 entrées dans le code de gestion de mémoire.
+- `GEMINI_API_KEY` et `DEFAULT_MODEL` peuvent servir au backend via l’environnement/`.env`; aucun secret ne doit être copié dans la documentation.
+- En production, l’origine `file://` a un `localStorage` différent de l’origine Vite de développement (`http://localhost:5173`).
 
-Contrôles runtime attendus :
-- `GET http://localhost:3000/` (si backend lancé) → JSON `Sarra Backend API active`.
-- `GET /api/health` + header `X-Sarra-Client` → `{"ok":true,"model":"gemini-2.5-flash"}`.
-- Après `Ctrl+Shift+K` : 6 onglets, cartes **Gemini** (IA) et **Gemini TTS** (Voix) actives, voix **Kore**.
-- `askSarraDirect('bonjour')` → réponse en < 8 s, voix Kore (ou repli navigateur), `avatarMemory` mis à jour.
-- Après drag/resize + rechargement → position/taille identiques.
-- Console : 0 erreur JS, avatar VRM chargé, `scene.background === null`, renderer `alpha:true`.
+## Consignes de modification
+
+1. Lire le code concerné avant d’éditer : ce contexte résume le dépôt et ne remplace pas la vérification du comportement réel.
+2. Préserver le fond transparent, le rendu VRM, l’IPC restreint, la CSP et le click-through, sauf demande explicite de changement.
+3. Éviter de modifier les routines sensibles d’animation/lipsync (`buildVisemeTrack`, `applyMouthMorphs`, `startThinking`, `updateIdleAnimation`, `frameAvatar`) sans tests ciblés.
+4. Garder les clés API hors du code, des logs, des captures et de Git. Les clés sont actuellement stockées dans `localStorage` : ce choix a une limite de sécurité.
+5. Pour les routes backend, conserver le header `X-Sarra-Client`, les validations d’entrée, le loopback et les limites de débit.
+6. Toute option UI persistante doit avoir une valeur par défaut cohérente et être lue/écrite au même endroit dans `index.mjs`.
+7. Après un changement JavaScript, lancer au minimum les vérifications pertinentes (`node --check` sur le fichier concerné et/ou `npm run build`). Aucun script de test dédié n’est défini dans `package.json`.
+
+## Écarts et limites à garder en tête
+
+- **Blocage détecté dans l’état actuel** : `node --check index.mjs` échoue autour de la ligne 1247, dans `micTranscribeWav()` (propriétés `method`/`headers` isolées sans appel `fetch`). Le build frontend n’a donc pas été validé ; corriger ce bloc avant de considérer l’application compilable.
+- `docs/GUIDE_STREAMING.md` décrit une architecture Gemini Live et des chemins `desktop/` qui ne correspondent pas aux fichiers présents dans ce dépôt. Le considérer comme document historique, pas comme procédure à jour.
+- Le backend est requis pour certaines fonctions locales, mais la conversation habituelle et le TTS distant sont gérés dans le renderer.
+- La persistance des clés dans `localStorage` n’est pas un coffre sécurisé.
+- La reconnaissance micro dépend des permissions et capacités audio de l’environnement Electron/du système.
+- Les modèles et limites de quota des fournisseurs évoluent ; les valeurs indiquées ci-dessus sont celles codées au moment de cette mise à jour, pas une garantie de disponibilité distante.
