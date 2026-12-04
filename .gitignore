@@ -1,0 +1,13 @@
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+cache/
+*.log
+*.bak
+*.bak-*
+.env
+sarra2/desktop/state.json
+sarra2/free-voice-api/data/keys.json
+sarra2/free-voice-api/data/appkeys.json
+sarra2/free-voice-api/data/usage.json
